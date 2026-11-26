@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Html5Qrcode } from "html5-qrcode";
-import { Camera, CameraOff, Flashlight, LoaderCircle, RefreshCw, Wifi, WifiOff } from "lucide-react";
+import { Camera, CameraOff, Flashlight, RefreshCw, Wifi, WifiOff } from "lucide-react";
 
 type ScanOutcome = {
   status: "approved" | "duplicate" | "invalid" | "cancelled" | "revoked" | "outside_event" | "unauthorized" | "not_selected" | "offline";
@@ -27,7 +27,7 @@ export function VolunteerScanner({ name }: { name: string }) {
   const [cameras, setCameras] = useState<Array<{ id: string; label: string }>>([]);
   const [cameraId, setCameraId] = useState("");
   const [running, setRunning] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [cameraSupported, setCameraSupported] = useState(true);
   const [online, setOnline] = useState(true);
   const [torch, setTorch] = useState(false);
   const [station, setStation] = useState("");
@@ -39,27 +39,56 @@ export function VolunteerScanner({ name }: { name: string }) {
   const startingRef = useRef(false);
   const stationRef = useRef(station);
 
+  const refreshCameraList = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoInputs = devices
+        .filter((device) => device.kind === "videoinput" && device.deviceId)
+        .map((device, index) => ({ id: device.deviceId, label: device.label || `Camera ${index + 1}` }));
+      setCameras(videoInputs);
+      if (videoInputs.length > 0) {
+        setCameraId((current) => (current && videoInputs.some((cam) => cam.id === current) ? current : ""));
+      }
+    } catch { /* Device labels remain unavailable until permission is granted. */ }
+  }, []);
+
   const stopScanner = useCallback(async () => {
     const scanner = scannerRef.current;
-    if (!scanner) return;
-    try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch { /* Camera may already have stopped. */ }
-    scannerRef.current = null; setRunning(false); setTorch(false);
+    scannerRef.current = null;
+    if (scanner) {
+      try {
+        const state = scanner.getState();
+        if (scanner.isScanning || state === 2 || state === 3) await scanner.stop();
+      } catch { /* Camera may already have stopped. */ }
+      try {
+        scanner.clear();
+      } catch { /* Container may already be cleared. */ }
+    }
+    setRunning(false);
+    setTorch(false);
   }, []);
 
   useEffect(() => {
-    const onlineEvent = () => setOnline(true); const offlineEvent = () => setOnline(false);
-    window.setTimeout(() => setOnline(navigator.onLine), 0); window.addEventListener("online", onlineEvent); window.addEventListener("offline", offlineEvent);
-    let active = true;
-    void import("html5-qrcode").then(async ({ Html5Qrcode }) => {
-      if (!active) return;
-      try {
-        const available = await Html5Qrcode.getCameras();
-        if (active) { setCameras(available); setCameraId(available.find((camera) => /back|rear|environment/i.test(camera.label))?.id || available[0]?.id || ""); }
-      } catch { if (active) setMessage("Camera access is unavailable. Allow camera permission in your browser settings and refresh."); }
-      finally { if (active) setLoading(false); }
-    });
-    return () => { active = false; window.removeEventListener("online", onlineEvent); window.removeEventListener("offline", offlineEvent); void stopScanner(); };
-  }, [stopScanner]);
+    const onlineEvent = () => setOnline(true);
+    const offlineEvent = () => setOnline(false);
+    window.setTimeout(() => {
+      setOnline(navigator.onLine);
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraSupported(false);
+        setMessage("Camera access requires HTTPS. Open this page over HTTPS.");
+      } else {
+        void refreshCameraList();
+      }
+    }, 0);
+    window.addEventListener("online", onlineEvent);
+    window.addEventListener("offline", offlineEvent);
+    return () => {
+      window.removeEventListener("online", onlineEvent);
+      window.removeEventListener("offline", offlineEvent);
+      void stopScanner();
+    };
+  }, [refreshCameraList, stopScanner]);
 
   const verify = useCallback(async (qr: string) => {
     setMessage("");
@@ -87,22 +116,42 @@ export function VolunteerScanner({ name }: { name: string }) {
   }, []);
 
   async function startScanner(): Promise<boolean> {
-    if (!cameraId || !online || startingRef.current) return false;
+    if (!online || !cameraSupported || startingRef.current) return false;
     startingRef.current = true;
     setMessage(""); setOutcome(null); handledRef.current = false;
     try {
+      await stopScanner();
       const { Html5Qrcode } = await import("html5-qrcode");
-      const scanner = new Html5Qrcode("volunteer-reader", { verbose: false }); scannerRef.current = scanner;
-      await scanner.start(cameraId, { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1 }, async (decoded) => {
-        if (handledRef.current) return;
-        handledRef.current = true;
-        try { await scanner.pause(true); } catch { /* Continue with verification if pause is unsupported. */ }
-        await verify(decoded);
-      }, () => undefined);
+      const scanner = new Html5Qrcode("volunteer-reader", { verbose: false });
+      scannerRef.current = scanner;
+      const cameraConstraint = cameraId ? { deviceId: cameraId } : { facingMode: "environment" };
+      await scanner.start(
+        cameraConstraint,
+        {
+          fps: 10,
+          qrbox: (viewfinderWidth, viewfinderHeight) => {
+            const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+            const edge = Math.max(50, Math.min(minEdge, Math.min(250, Math.floor(minEdge * 0.72))));
+            return { width: edge, height: edge };
+          },
+        },
+        async (decoded) => {
+          if (handledRef.current) return;
+          handledRef.current = true;
+          try { await scanner.pause(true); } catch { /* Continue with verification if pause is unsupported. */ }
+          await verify(decoded);
+        },
+        () => undefined,
+      );
       setRunning(true);
+      void refreshCameraList();
       return true;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not start the camera. Check its permission and try again.");
+      const raw = typeof error === "string" ? error : error instanceof Error ? error.message : "";
+      const denied = /NotAllowedError|Permission|denied/i.test(raw);
+      setMessage(denied
+        ? "Camera permission was denied. Allow camera access in your browser settings and tap Start scanning again."
+        : raw || "Could not start the camera. Check browser camera permissions and try again.");
       await stopScanner();
       return false;
     } finally {
@@ -113,8 +162,11 @@ export function VolunteerScanner({ name }: { name: string }) {
   async function retry() {
     setOutcome(null); handledRef.current = false;
     try {
-      if (scannerRef.current?.isScanning) {
-        await scannerRef.current.resume();
+      const state = scannerRef.current?.getState();
+      if (state === 3) {
+        await scannerRef.current!.resume();
+        setRunning(true);
+      } else if (state === 2 || scannerRef.current?.isScanning) {
         setRunning(true);
       } else {
         await startScanner();
@@ -136,10 +188,10 @@ export function VolunteerScanner({ name }: { name: string }) {
 
   return <div className="scanner-layout"><div className="scanner-welcome"><div><span className="eyebrow">Event entry</span><h1 className="serif">Good day, {name.split(" ")[0] || "Volunteer"}.</h1><p>Scan the guest’s QR pass to verify today’s entry.</p></div><div className={`connection-pill ${online ? "connected" : "disconnected"}`}>{online ? <Wifi size={15} /> : <WifiOff size={15} />}{online ? "Connected" : "No internet"}</div></div>
     <div className="scanner-columns"><section className="scanner-main-card card"><div className="scanner-card-head"><div><span className="eyebrow">QR scanner</span><h2>Verify an event pass</h2></div><span className="camera-state">{running ? <><span className="live-dot" /> LIVE</> : "CAMERA OFF"}</span></div>
-      <div className="reader-wrap"><div id="volunteer-reader" className="reader-surface">{loading && <div className="camera-placeholder"><LoaderCircle className="spin" size={24} /><span>Checking available cameras…</span></div>}{!loading && !running && <div className="camera-placeholder"><span className="camera-placeholder-icon"><Camera size={30} /></span><strong>Camera ready</strong><span>Point the camera steadily at the guest’s QR pass.</span></div>}</div><div className="reader-overlay" aria-hidden="true"><i /><i /><i /><i /></div></div>
-      {cameras.length > 1 && <label className="camera-select-label">Camera<select className="field" value={cameraId} onChange={(e) => setCameraId(e.target.value)} disabled={running}>{cameras.map((camera) => <option key={camera.id} value={camera.id}>{camera.label || `Camera ${cameras.indexOf(camera) + 1}`}</option>)}</select></label>}
+      <div className="reader-wrap"><div id="volunteer-reader" className="reader-surface" />{!running && <div className="camera-placeholder"><span className="camera-placeholder-icon"><Camera size={30} /></span><strong>Camera ready</strong><span>Point the camera steadily at the guest’s QR pass.</span></div>}<div className="reader-overlay" aria-hidden="true"><i /><i /><i /><i /></div></div>
+      {cameras.length > 1 && <label className="camera-select-label">Camera<select className="field" value={cameraId} onChange={(e) => setCameraId(e.target.value)} disabled={running}><option value="">Back camera (automatic)</option>{cameras.map((camera, index) => <option key={camera.id} value={camera.id}>{camera.label || `Camera ${index + 1}`}</option>)}</select></label>}
       <label className="camera-select-label station-label">Scanner station <input className="field" value={station} onChange={(e) => { stationRef.current = e.target.value; setStation(e.target.value); }} maxLength={120} placeholder="Optional, e.g. Main entrance" /></label>
-      <div className="scanner-actions">{running ? <button className="btn btn-outline" onClick={() => void stopScanner()}><CameraOff size={17} /> Stop scanning</button> : <button className="btn btn-primary" onClick={() => void startScanner()} disabled={loading || !cameraId || !online}><Camera size={17} /> Start scanning</button>}{running && <button className={`btn btn-outline torch-button ${torch ? "torch-active" : ""}`} onClick={() => void toggleTorch()}><Flashlight size={17} /> Torch</button>}{outcome && <button className="btn btn-outline" onClick={() => void retry()}><RefreshCw size={16} /> Scan next</button>}</div>
+      <div className="scanner-actions">{running ? <button className="btn btn-outline" onClick={() => void stopScanner()}><CameraOff size={17} /> Stop scanning</button> : <button className="btn btn-primary" onClick={() => void startScanner()} disabled={!cameraSupported || !online}><Camera size={17} /> Start scanning</button>}{running && <button className={`btn btn-outline torch-button ${torch ? "torch-active" : ""}`} onClick={() => void toggleTorch()}><Flashlight size={17} /> Torch</button>}{outcome && <button className="btn btn-outline" onClick={() => void retry()}><RefreshCw size={16} /> Scan next</button>}</div>
       {message && <p className="scanner-message" role="status">{message}</p>}
       <div className="offline-note"><WifiOff size={15} /><span>Entry is never approved offline. A connection error must be resolved before a guest enters.</span></div>
     </section>
