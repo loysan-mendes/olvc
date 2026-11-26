@@ -1,0 +1,119 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { requireApiRole } from "@/lib/auth";
+import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { createQrToken, hashQrToken } from "@/lib/security/qr";
+import { apiError, requireSameOrigin } from "@/lib/security/request";
+import { hasServiceConfig } from "@/lib/env";
+import { writeAudit } from "@/lib/admin";
+import { normalizeMobileNumber } from "@/lib/validation/mobile";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest) {
+  const { error } = await requireApiRole(["admin"]);
+  if (error) return error;
+  if (!hasServiceConfig()) return apiError("Registrations are unavailable.", 503);
+  const query = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 80).replace(/[^\p{L}\p{N}+@.\-'\s]/gu, "");
+  const status = request.nextUrl.searchParams.get("status"); const parishId = request.nextUrl.searchParams.get("parish_id"); const assistanceOnly = request.nextUrl.searchParams.get("assistance_only") === "1";
+  const pageParam = Number(request.nextUrl.searchParams.get("page") ?? "1");
+  const page = Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
+  const pageSize = 150;
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+  try {
+    const supabase = createSupabaseServiceClient();
+    let select = supabase.from("registrations").select("id, registration_number, full_name, mobile_number, parish_name, parish_id, age, status, qr_revoked_at, registered_at, assistance_required, duplicate_mobile_override, duplicate_override_reason, cancellation_reason, accepted_rules_version, rules_accepted_at, registration_days(event_date)", { count: "exact" }).order("registered_at", { ascending: false }).range(from, to);
+    if (status === "confirmed" || status === "cancelled") select = select.eq("status", status);
+    if (parishId && /^[0-9a-f-]{36}$/i.test(parishId)) select = select.eq("parish_id", parishId);
+    if (assistanceOnly) select = select.not("assistance_required", "is", null);
+    if (query) select = select.or(`full_name.ilike.%${query}%,mobile_number.ilike.%${query}%,registration_number.ilike.%${query}%`);
+    const { data, count, error: dbError } = await select;
+    if (dbError) return apiError("Registrations could not be loaded.", 503);
+    const registrations = (data ?? []).map((row) => ({
+      ...row,
+      registration_days: [...(row.registration_days ?? [])].sort((a, b) => a.event_date.localeCompare(b.event_date)),
+    }));
+    return NextResponse.json({ registrations, total: count ?? registrations.length, page, page_size: pageSize }, { headers: { "Cache-Control": "no-store" } });
+  } catch { return apiError("Registrations could not be loaded.", 503); }
+}
+
+const actionSchema = z.object({
+  action: z.enum(["cancel", "revoke_qr"]), id: z.string().uuid(),
+  reason: z.string().trim().max(500).optional(), confirm_checked_in: z.boolean().optional(),
+});
+const manualSchema = z.object({
+  full_name: z.string().trim().min(2).max(120), mobile_number: z.string().trim().min(7).max(30),
+  age: z.union([z.coerce.number().int().min(1).max(120), z.literal(""), z.undefined()]).optional(),
+  parish_id: z.string().uuid(), event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(3),
+  assistance_required: z.string().trim().max(2000).optional(), duplicate_exception_reason: z.string().trim().max(500).optional(),
+  rules_version: z.coerce.number().int().positive().optional(),
+  rules_accepted: z.literal(true),
+});
+
+export async function POST(request: NextRequest) {
+  const originError = requireSameOrigin(request); if (originError) return originError;
+  const { profile, error } = await requireApiRole(["admin"]);
+  if (error || !profile) return error;
+  if (!hasServiceConfig()) return apiError("Registration management is unavailable.", 503);
+  const body = await request.json().catch(() => null);
+  const parsedAction = actionSchema.safeParse(body);
+  if (parsedAction.success) {
+    const { action, id } = parsedAction.data;
+    try {
+      const supabase = createSupabaseServiceClient();
+      const { data: record } = await supabase.from("registrations").select("registration_number, status").eq("id", id).maybeSingle();
+      if (!record) return apiError("Registration not found.", 404);
+      if (action === "cancel") {
+        if (!parsedAction.data.reason || parsedAction.data.reason.length < 3) return apiError("Enter a cancellation reason.", 422);
+        const { data, error: cancelError } = await supabase.rpc("cancel_registration", {
+          p_registration_id: id, p_actor_id: profile.id, p_reason: parsedAction.data.reason,
+          p_confirm_checked_in: parsedAction.data.confirm_checked_in ?? false,
+        });
+        if (cancelError) return apiError("Registration could not be cancelled.", 503);
+        const result = data as { status?: string; checkins?: number };
+        if (result.status === "checkins_require_confirmation") return NextResponse.json({ error: `This attendee has ${result.checkins ?? 0} recorded check-in(s). Confirm cancellation after reviewing their attendance.`, confirmation_required: true }, { status: 409 });
+        if (result.status !== "cancelled") return apiError(result.status === "not_found" ? "Registration not found." : "Registration could not be cancelled.", result.status === "not_found" ? 404 : 409);
+      } else {
+        const { error: updateError } = await supabase.from("registrations").update({ qr_revoked_at: new Date().toISOString() }).eq("id", id);
+        if (updateError) return apiError("QR pass could not be revoked.", 503);
+        await writeAudit(supabase, profile.id, action, "registration", id, { registration_number: record.registration_number });
+      }
+      return NextResponse.json({ ok: true });
+    } catch { return apiError("Registration could not be updated.", 503); }
+  }
+
+  const manual = manualSchema.safeParse(body);
+  if (!manual.success) return NextResponse.json({ error: "Check the attendee details.", fields: manual.error.flatten().fieldErrors }, { status: 422 });
+  const mobile = normalizeMobileNumber(manual.data.mobile_number);
+  if (!mobile) return apiError("Enter a valid mobile number with country code.", 422);
+  const token = createQrToken();
+  try {
+    const supabase = createSupabaseServiceClient();
+    const [{ data: event }, { data: parish }] = await Promise.all([
+      supabase.from("events").select("rules_version, optional_fields").eq("is_current", true).maybeSingle(),
+      supabase.from("parishes").select("id, parish_name").eq("id", manual.data.parish_id).eq("active", true).maybeSingle(),
+    ]);
+    if (!event || !parish) return apiError("Choose an active parish and check that event settings are ready.", 422);
+    if (manual.data.rules_version !== undefined && manual.data.rules_version !== event.rules_version) {
+      return apiError("The event rules changed. Reload this form before registering.", 409);
+    }
+    const optional = event.optional_fields as { age?: boolean };
+    const { data, error: registerError } = await supabase.rpc("register_attendee", {
+      p_full_name: manual.data.full_name, p_mobile_number: mobile,
+      p_email: null, p_parish_name: parish.parish_name,
+      p_age: optional.age && manual.data.age !== "" && manual.data.age !== undefined && Number.isInteger(Number(manual.data.age)) ? Number(manual.data.age) : null,
+      p_qr_token_hash: hashQrToken(token), p_admin_actor: profile.id, p_parish_id: parish.id,
+      p_event_days: manual.data.event_days, p_assistance: manual.data.assistance_required || null,
+      p_rules_version: event.rules_version, p_duplicate_exception_reason: manual.data.duplicate_exception_reason || null,
+    });
+    if (registerError) return apiError("Manual registration could not be completed.", 503);
+    const result = data as { status?: string; id?: string; registration_number?: string };
+    if (result.status !== "created" || !result.id || !result.registration_number) {
+      const messages: Record<string, string> = { duplicate: "This mobile number is already registered. Provide a reason to request a controlled duplicate exception.", full: "All active registration places have been filled.", closed: "Configure the event dates before adding registrations.", invalid: "Choose an active parish, current rules and valid event days.", unauthorized: "This account cannot add this registration." };
+      return apiError(messages[result.status ?? ""] || "Manual registration could not be completed.", result.status === "duplicate" ? 409 : 422);
+    }
+    await writeAudit(supabase, profile.id, "manual_register", "registration", result.id, { registration_number: result.registration_number, parish_id: parish.id });
+    return NextResponse.json({ registration_number: result.registration_number, full_name: manual.data.full_name, token }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  } catch { return apiError("Manual registration could not be completed.", 503); }
+}

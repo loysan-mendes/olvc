@@ -1,0 +1,97 @@
+import { NextRequest, NextResponse } from "next/server";
+import { normalizeMobileNumber } from "@/lib/validation/mobile";
+import { registrationSchema } from "@/lib/validation/registration";
+import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
+import { apiError, getClientAddress, hashRateKey, requireSameOrigin } from "@/lib/security/request";
+import { createQrToken, hashQrToken } from "@/lib/security/qr";
+
+export const dynamic = "force-dynamic";
+
+async function verifyTurnstile(token: string, request: NextRequest): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  if (!secret || !siteKey || !token) return false;
+  try {
+    const form = new URLSearchParams({ secret, response: token });
+    const address = getClientAddress(request);
+    if (address !== "unknown") form.set("remoteip", address);
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form, cache: "no-store", signal: AbortSignal.timeout(5000) });
+    const result = await response.json() as { success?: boolean; action?: string; hostname?: string };
+    const rawHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host")?.trim();
+    const expectedHostname = rawHost ? new URL(`http://${rawHost}`).hostname.toLowerCase() : null;
+    const verifiedHostname = result.hostname?.toLowerCase();
+    return result.success === true && result.action === "olvc-registration" && (!expectedHostname || verifiedHostname === expectedHostname);
+  } catch { return false; }
+}
+
+const registrationMessages: Record<string, string> = {
+  duplicate: "A registration with this mobile number already exists.",
+  full: "Sorry, all registration slots have been filled.",
+  closed: "Registration is currently closed. Please contact the parish office.",
+  unavailable: "Registration is temporarily unavailable. Please try again later.",
+  invalid: "Please check your details and try again.",
+};
+
+export async function POST(request: NextRequest) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  if (!hasServiceConfig()) return apiError("Registration is not set up yet. Please contact the parish office.", 503);
+  if (!hasTurnstileConfig()) return apiError("Online registration is temporarily unavailable while anti-spam protection is configured.", 503);
+
+  let body: unknown;
+  try { body = await request.json(); }
+  catch { return apiError("Please submit a valid registration form."); }
+  const parsed = registrationSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: "Please check your details.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
+  if (parsed.data.website) return apiError("Please try again.", 400);
+  if (!parsed.data.turnstile_token) return apiError("Please complete the anti-spam check and try again.", 422);
+  const mobile = normalizeMobileNumber(parsed.data.mobile_number);
+  if (!mobile) return NextResponse.json({ error: "Enter a valid mobile number with country code.", fields: { mobile_number: ["Enter a valid mobile number with country code."] } }, { status: 422 });
+
+  let supabase;
+  try {
+    supabase = createSupabaseServiceClient();
+    const { data: allowed, error: rateError } = await supabase.rpc("consume_rate_limit", {
+      p_key_hash: hashRateKey(`registration:${getClientAddress(request)}`), p_limit: 8, p_window_seconds: 900,
+    });
+    if (rateError || allowed !== true) return apiError("Too many registration attempts. Please wait a little and try again.", 429);
+    if (!await verifyTurnstile(parsed.data.turnstile_token, request)) return apiError("Please complete the anti-spam check and try again.", 422);
+
+    const { data: event } = await supabase.from("events").select("optional_fields, rules_version").eq("is_current", true).maybeSingle();
+    if (!event) return apiError("Registration is temporarily unavailable. Please contact the parish office.", 503);
+    const optional = event.optional_fields as { age?: boolean };
+    const { data: parish } = await supabase.from("parishes").select("id, parish_name").eq("id", parsed.data.parish_id).eq("active", true).maybeSingle();
+    if (!parish) return apiError("Choose an active parish.", 422);
+    if (parsed.data.rules_version !== event.rules_version || parsed.data.rules_accepted !== true) return apiError("The event rules have changed. Review and accept the current rules before registering.", 409);
+    const token = createQrToken();
+    const age = parsed.data.age === "" || parsed.data.age === undefined ? null : Number(parsed.data.age);
+    const { data, error } = await supabase.rpc("register_attendee", {
+      p_full_name: parsed.data.full_name,
+      p_mobile_number: mobile,
+      p_email: null,
+      p_parish_name: parish.parish_name,
+      p_age: optional.age && Number.isInteger(age) ? age : null,
+      p_qr_token_hash: hashQrToken(token),
+      p_admin_actor: null,
+      p_parish_id: parsed.data.parish_id,
+      p_event_days: parsed.data.event_days,
+      p_assistance: parsed.data.assistance_required || null,
+      p_rules_version: parsed.data.rules_version,
+      p_duplicate_exception_reason: null,
+    });
+    if (error) return apiError("Registration could not be completed. Please try again later.", 503);
+    const result = data as { status?: string; registration_number?: string } | null;
+    if (result?.status !== "created" || !result.registration_number) {
+      const status = result?.status ?? "unavailable";
+      return apiError(registrationMessages[status] ?? registrationMessages.unavailable, status === "full" ? 409 : status === "duplicate" ? 409 : 400);
+    }
+    return NextResponse.json({
+      registration_number: result.registration_number,
+      full_name: parsed.data.full_name,
+      token,
+    }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return apiError("Registration could not be completed. Please try again later.", 503);
+  }
+}

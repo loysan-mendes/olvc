@@ -1,0 +1,16 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { CalendarDays, CheckCircle2, ClipboardList, LoaderCircle, UsersRound } from "lucide-react";
+
+type Summary = { parish: { parish_name: string; parish_code: string }; total_registrations: number; confirmed_registrations: number; cancelled_registrations: number; remaining_registrations: number; remaining_selected_days: number; selected_attendance_days: Array<{ date: string; count: number }>; actual_daily_checkins: Array<{ date: string; count: number }> };
+export function CoordinatorDashboard() {
+  const [data, setData] = useState<Summary | null>(null); const [error, setError] = useState(""); const [loading, setLoading] = useState(true);
+  useEffect(() => { void fetch("/api/coordinator/dashboard", { cache: "no-store" }).then(async (response) => { const result = await response.json(); if (!response.ok) throw new Error(result.error || "Parish dashboard unavailable."); setData(result); }).catch((e) => setError(e instanceof Error ? e.message : "Parish dashboard unavailable.")).finally(() => setLoading(false)); }, []);
+  if (loading) return <div className="dashboard-loading"><LoaderCircle className="spin" /> Loading parish data…</div>;
+  if (!data || error) return <div className="admin-error" role="alert">{error || "Parish data is unavailable."}</div>;
+  const byDate = new Map<string, { selected: number; checked: number }>();
+  for (const day of data.selected_attendance_days) byDate.set(day.date, { selected: day.count, checked: 0 });
+  for (const day of data.actual_daily_checkins) byDate.set(day.date, { selected: byDate.get(day.date)?.selected ?? 0, checked: day.count });
+  return <div className="dashboard-content"><div className="dashboard-event-banner"><div><span className="eyebrow">{data.parish.parish_code}</span><h2 className="serif">{data.parish.parish_name}</h2><p>Your assigned parish registrations and attendance.</p></div></div><section className="kpi-grid"><div className="kpi-card card"><span className="kpi-icon kpi-navy"><UsersRound size={18} /></span><div><small>TOTAL REGISTRATIONS</small><strong>{data.total_registrations}</strong><em>Individual attendee records</em></div></div><div className="kpi-card card"><span className="kpi-icon kpi-green"><CheckCircle2 size={18} /></span><div><small>CONFIRMED</small><strong>{data.confirmed_registrations}</strong><em>{data.cancelled_registrations} cancelled</em></div></div><div className="kpi-card card"><span className="kpi-icon kpi-gold"><ClipboardList size={18} /></span><div><small>REMAINING REGISTRATIONS</small><strong>{Math.max(0, data.remaining_registrations)}</strong><em>{Math.max(0, data.remaining_selected_days)} selected day entries remain</em></div></div></section><section className="dashboard-panel card"><div className="panel-title"><div><span className="eyebrow">Selected days and entry</span><h3>Parish attendance by day</h3></div><CalendarDays size={18} /></div><div className="parish-attendance-list">{[...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => <div key={date}><strong>{date}</strong><span>{value.checked} checked in</span><small>of {value.selected} selected</small></div>)}{byDate.size === 0 && <div className="chart-empty">No event-day registrations yet.</div>}</div></section></div>;
+}
