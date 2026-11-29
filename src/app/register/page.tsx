@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { ArrowLeft, LockKeyhole } from "lucide-react";
 import { BrandMark } from "@/components/brand";
-import { getPublicEvent } from "@/lib/event";
+import { readPublicEvent } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 import { RegistrationForm } from "@/components/registration-form";
 import { hasTurnstileConfig } from "@/lib/env";
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-static";
+export const revalidate = 30;
 
 export default async function RegisterPage() {
-  const event = await getPublicEvent();
+  const event = await readPublicEvent();
   const turnstileConfigured = hasTurnstileConfig();
   return (
     <main className="form-page">

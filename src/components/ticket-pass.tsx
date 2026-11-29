@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import QRCode from "qrcode";
-import { jsPDF } from "jspdf";
 import { ArrowLeft, Download, LoaderCircle, ShieldCheck } from "lucide-react";
 import type { EventSettings } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
@@ -35,6 +34,7 @@ export function TicketPass({ data }: { data: TicketData }) {
     if (!qr) return;
     setDownloading(true);
     try {
+      const { jsPDF } = await import("jspdf");
       const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
       const width = doc.internal.pageSize.getWidth();
       doc.setFillColor(248, 246, 241); doc.rect(0, 0, width, 210, "F");

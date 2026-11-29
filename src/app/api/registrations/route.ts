@@ -52,16 +52,25 @@ export async function POST(request: NextRequest) {
   let supabase;
   try {
     supabase = createSupabaseServiceClient();
+    // A whole parish may register over one Wi-Fi connection. Limit bursts at
+    // the network level and repeated verified submissions per mobile number.
     const { data: allowed, error: rateError } = await supabase.rpc("consume_rate_limit", {
-      p_key_hash: hashRateKey(`registration:${getClientAddress(request)}`), p_limit: 8, p_window_seconds: 900,
+      p_key_hash: hashRateKey(`registration-network:${getClientAddress(request)}`), p_limit: 240, p_window_seconds: 60,
     });
-    if (rateError || allowed !== true) return apiError("Too many registration attempts. Please wait a little and try again.", 429);
+    if (rateError) return apiError("Registration is temporarily unavailable. Please try again.", 503);
+    if (allowed !== true) return apiError("Too many registration attempts. Please wait a little and try again.", 429);
     if (!await verifyTurnstile(parsed.data.turnstile_token, request)) return apiError("Please complete the anti-spam check and try again.", 422);
 
-    const { data: event } = await supabase.from("events").select("optional_fields, rules_version").eq("is_current", true).maybeSingle();
-    if (!event) return apiError("Registration is temporarily unavailable. Please contact the parish office.", 503);
+    const [mobileLimit, { data: event, error: eventError }, { data: parish, error: parishError }] = await Promise.all([
+      supabase.rpc("consume_rate_limit", {
+        p_key_hash: hashRateKey(`registration-mobile:${mobile}`), p_limit: 8, p_window_seconds: 900,
+      }),
+      supabase.from("events").select("optional_fields, rules_version").eq("is_current", true).maybeSingle(),
+      supabase.from("parishes").select("id, parish_name").eq("id", parsed.data.parish_id).eq("active", true).maybeSingle(),
+    ]);
+    if (mobileLimit.error || eventError || parishError || !event) return apiError("Registration is temporarily unavailable. Please try again.", 503);
+    if (mobileLimit.data !== true) return apiError("Too many registration attempts for this mobile number. Please try again later.", 429);
     const optional = event.optional_fields as { age?: boolean };
-    const { data: parish } = await supabase.from("parishes").select("id, parish_name").eq("id", parsed.data.parish_id).eq("active", true).maybeSingle();
     if (!parish) return apiError("Choose an active parish.", 422);
     if (parsed.data.rules_version !== event.rules_version || parsed.data.rules_accepted !== true) return apiError("The event rules have changed. Review and accept the current rules before registering.", 409);
     const token = createQrToken();

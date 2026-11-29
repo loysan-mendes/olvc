@@ -2,14 +2,15 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowDown, ArrowRight, CalendarDays, MapPin, ShieldCheck, UsersRound } from "lucide-react";
 import { SiteFooter, SiteHeader } from "@/components/brand";
-import { defaultEvent, getPublicEvent } from "@/lib/event";
+import { defaultEvent, readPublicEvent } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 import { hasTurnstileConfig } from "@/lib/env";
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-static";
+export const revalidate = 30;
 
 export default async function HomePage() {
-  const liveEvent = await getPublicEvent();
+  const liveEvent = await readPublicEvent();
   const event = liveEvent ?? defaultEvent;
   const turnstileConfigured = hasTurnstileConfig();
   const isOpen = Boolean(turnstileConfigured && liveEvent?.registration_open && liveEvent.start_date && liveEvent.end_date && (liveEvent.available_slots ?? 0) > 0);

@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
-import { defaultEvent, getPublicEvent } from "@/lib/event";
+import { defaultEvent, readPublicEvent } from "@/lib/event";
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-static";
+export const revalidate = 30;
 
 export async function GET() {
-  const event = await getPublicEvent();
-  return NextResponse.json({ configured: Boolean(event), event: event ?? defaultEvent }, {
-    headers: { "Cache-Control": "no-store" },
-  });
+  const event = await readPublicEvent();
+  return NextResponse.json({ configured: Boolean(event), event: event ?? defaultEvent });
 }

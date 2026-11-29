@@ -4,6 +4,7 @@ import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
+import { refreshPublicEventPages } from "@/lib/event";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,7 @@ export async function PUT(request: NextRequest) {
     if (saveError) return apiError("Event rules could not be saved.", 503);
     const result = data as { status?: string; rules_version?: number };
     if (result.status !== "saved") return apiError("Event rules could not be saved. Check that each rule is at least 3 characters.", 422);
+    if (parsed.data.publish) refreshPublicEventPages();
     return NextResponse.json({ ok: true, rules_version: result.rules_version });
   } catch { return apiError("Event rules could not be saved.", 503); }
 }

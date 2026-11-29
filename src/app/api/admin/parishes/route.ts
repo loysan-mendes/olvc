@@ -4,6 +4,7 @@ import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
+import { refreshPublicEventPages } from "@/lib/event";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,7 @@ async function saveParish(request: NextRequest) {
       const message = result.status === "coordinator_already_assigned" ? "This coordinator is already assigned to another parish." : result.status === "not_found" ? "Parish not found." : "Parish details could not be saved.";
       return apiError(message, result.status === "not_found" ? 404 : 409);
     }
+    refreshPublicEventPages();
     return NextResponse.json({ parish: result.parish });
   } catch { return apiError("Parish details could not be saved.", 503); }
 }

@@ -5,6 +5,7 @@ import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
+import { refreshPublicEventPages } from "@/lib/event";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +77,7 @@ export async function PUT(request: NextRequest) {
     if (updateError?.code === "OV001") return apiError("Capacity cannot be lower than the number of confirmed registrations.", 409);
     if (updateError?.code === "OV002") return apiError("Event dates cannot be changed while confirmed registrations or recorded check-ins exist.", 409);
     if (updateError || !data) return apiError("Event settings could not be saved.", 503);
+    refreshPublicEventPages();
     await writeAudit(supabase, profile.id, "update_event_settings", "event", data.id, { fields: Object.keys(update) });
     return NextResponse.json({ event: data });
   } catch { return apiError("Event settings could not be saved.", 503); }

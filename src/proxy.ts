@@ -24,5 +24,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/scanner", "/coordinator/:path*", "/api/admin/:path*", "/api/coordinator/:path*", "/api/checkin", "/api/auth/logout"],
+  // Page components need the proxy to persist refreshed cookies. API handlers
+  // can persist cookies on their own response and check their own permissions.
+  matcher: ["/admin/:path*", "/scanner", "/coordinator/:path*"],
 };
