@@ -11,7 +11,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 - Supabase Auth staff login with HTTP-only, same-site cookies and admin/volunteer roles.
 - Camera scanner for phones and laptops. The server verifies every QR; it never approves a scan while offline.
 - Atomic check-in by event-local date, with a unique `(registration_id, event_date)` constraint and a row lock to prevent duplicate entries.
-- Admin dashboard, registration search and management, manual registration, CSV exports, attendance reports, duplicate-scan history, volunteer invites, and event settings.
+- Admin dashboard, registration search and management, manual registration, CSV exports, attendance reports, duplicate-scan history, shared volunteer account setup, and event settings.
 - Row-level security, least-privilege grants, rate limits, and audit records for administrative changes.
 - Parish management with generated `OLVC-PAR-NNN` codes, one coordinator assignment per parish, parish-scoped coordinator pages, registration assistance and parish attendance reports.
 - Individual parish-based registrations with selected event dates, a one-person capacity count, versioned event rules and recorded attendee agreement.
@@ -33,7 +33,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
    Copy-Item .env.example .env.local
    ```
 
-2. In Supabase, open **SQL Editor** and run [`supabase/migrations/202611240001_initial.sql`](supabase/migrations/202611240001_initial.sql), [`supabase/migrations/202611240002_admin_mfa_hardening.sql`](supabase/migrations/202611240002_admin_mfa_hardening.sql), [`supabase/migrations/202611250001_parish_registration.sql`](supabase/migrations/202611250001_parish_registration.sql), [`supabase/migrations/202611250002_disable_admin_mfa.sql`](supabase/migrations/202611250002_disable_admin_mfa.sql), [`supabase/migrations/202611250003_pause_registration_otp_email.sql`](supabase/migrations/202611250003_pause_registration_otp_email.sql), then [`supabase/migrations/202611260001_audit_fixes.sql`](supabase/migrations/202611260001_audit_fixes.sql). The parish migration preserves existing records while adding parish assignments, selected dates, event-rule versions, coordinator access policies, cancellation data and reporting functions. The next two migrations disable administrator MFA and pause attendee OTP/email collection, and the final migration updates parish statistics, rule validation, and OTP-proof constraints.
+2. In Supabase, open **SQL Editor** and run [`supabase/migrations/202611240001_initial.sql`](supabase/migrations/202611240001_initial.sql), [`supabase/migrations/202611240002_admin_mfa_hardening.sql`](supabase/migrations/202611240002_admin_mfa_hardening.sql), [`supabase/migrations/202611250001_parish_registration.sql`](supabase/migrations/202611250001_parish_registration.sql), [`supabase/migrations/202611250002_disable_admin_mfa.sql`](supabase/migrations/202611250002_disable_admin_mfa.sql), [`supabase/migrations/202611250003_pause_registration_otp_email.sql`](supabase/migrations/202611250003_pause_registration_otp_email.sql), [`supabase/migrations/202611260001_audit_fixes.sql`](supabase/migrations/202611260001_audit_fixes.sql), then [`supabase/migrations/202611290001_shared_volunteer_and_event_guards.sql`](supabase/migrations/202611290001_shared_volunteer_and_event_guards.sql). The parish migration preserves existing records while adding parish assignments, selected dates, event-rule versions, coordinator access policies, cancellation data and reporting functions. The next two migrations disable administrator MFA and pause attendee OTP/email collection, followed by fixes to parish statistics, rule validation, and OTP-proof constraints. The seventh migration restricts directory columns, guards event capacity and dates, and enables the shared scanner account.
 
 3. Fill in `.env.local` with the Supabase project URL, publishable/anon key, and server-only service-role key. Never prefix the service-role key with `NEXT_PUBLIC_`.
 
@@ -60,7 +60,9 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 5. Open **Parishes** to enter the parish names, assign coordinator accounts and activate them. The requirements did not include the 11 official parish names, so the migration does not create placeholder parish records. Existing free-text parish values are linked when their name matches a parish you add.
 6. Open **Event rules** to review and publish the initial rules. Public registration currently uses Turnstile without phone or attendee email verification.
 
-To create volunteer accounts, open **Volunteers** and send an invitation. Configure Supabase Auth email delivery and set the production redirect URL to `/admin/login`. Volunteers can scan but cannot read attendee records or update event settings.
+In **Volunteers**, choose a dedicated team email and password, then select **Create shared account**. Give the entry team those credentials and the staff login path `/admin/login`. Each device can enter its scanner station and sign out independently. Check-ins identify the shared account and the station entered on the device. For simultaneous sessions, leave Supabase Auth’s single-session-per-user setting off.
+
+The shared account can be deactivated or reactivated in **Volunteers**. Earlier individual volunteer profiles retain their check-in history and eligibility for parish assignment. Scanner access now requires the shared account or an active administrator. Parish coordinators use individual accounts. To add a new coordinator, create a Supabase Auth user with a password, add a profile using the administrator SQL example above with role `volunteer`, then assign that person in **Parishes**.
 
 ## Environment variables
 
@@ -74,7 +76,6 @@ See [`.env.example`](.env.example). Required values for database-backed operatio
 Additional protection:
 
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`: both are required before registration can be opened. Without them, the public registration form stays unavailable. Turnstile and database rate limits provide bot protection while OTP is paused.
-- `NEXT_PUBLIC_SITE_URL`: set this to the canonical HTTPS deployment origin before deploying; it is used for volunteer invite redirects. Keep localhost only for local development.
 
 ## Testing and verification
 
@@ -100,8 +101,8 @@ Camera scanning must be tested on HTTPS (or localhost) with a real camera and br
 1. Push the project to a Git provider and import it in Vercel.
 2. Add all required environment variables to the Vercel project. Keep `SUPABASE_SERVICE_ROLE_KEY`, `RATE_LIMIT_SECRET`, and Turnstile secret server-only.
 3. Add the public domain to Supabase Auth’s allowed site and redirect URLs, and to the Turnstile widget used for registrations.
-4. Apply all six Supabase migrations before opening registrations. Create the actual parish records and assign coordinators in the admin portal.
-5. Set `NEXT_PUBLIC_SITE_URL` to the production HTTPS origin, create/verify the initial admin profile, configure the event, and test registration, ticket PDF, volunteer check-in, cancellation, and exports with test accounts.
+4. Apply all seven Supabase migrations before opening registrations. Create the actual parish records and assign coordinators in the admin portal.
+5. Create or verify the initial admin profile, configure the event, and test registration, ticket PDF, volunteer check-in, cancellation, and exports with test accounts.
 6. Keep registration closed until capacity and date settings have been reviewed.
 
 ## Security and operations

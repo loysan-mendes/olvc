@@ -63,6 +63,24 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       const { data: selected } = await supabase.from("registration_days").select("event_date").eq("registration_id", createdIds[0]);
       expect(selected?.map((row) => row.event_date).sort()).toEqual(["2099-12-22", "2099-12-24"]);
 
+      const changeDates = await supabase.from("events").update({ start_date: "2099-11-22", end_date: "2099-11-24" }).eq("id", temporaryEventId);
+      expect(changeDates.error?.code).toBe("OV002");
+      const raiseCapacity = await supabase.from("events").update({ capacity: 3 }).eq("id", temporaryEventId);
+      expect(raiseCapacity.error).toBeNull();
+      const [lastPlace, reduceCapacity] = await Promise.all([
+        register(`+1999${nowDigits}90`),
+        supabase.from("events").update({ capacity: 2 }).eq("id", temporaryEventId),
+      ]);
+      expect(lastPlace.error).toBeNull();
+      const lastGuest = lastPlace.data as { status: string; id?: string };
+      if (lastGuest.status === "created" && lastGuest.id) {
+        createdIds.push(lastGuest.id);
+        expect(reduceCapacity.error?.code).toBe("OV001");
+      } else {
+        expect(lastGuest.status).toBe("full");
+        expect(reduceCapacity.error).toBeNull();
+      }
+
       const { error: capacityError } = await supabase.from("events").update({ capacity: 4 }).eq("id", temporaryEventId); expect(capacityError).toBeNull();
       const { data: cancelledCandidate } = await supabase.from("registrations").select("mobile_number").eq("id", createdIds[0]).single();
       const duplicateMobile = cancelledCandidate!.mobile_number;

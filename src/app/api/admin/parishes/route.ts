@@ -21,7 +21,7 @@ export async function GET() {
     const supabase = createSupabaseServiceClient();
     const [{ data: parishes, error: parishError }, { data: profiles, error: coordinatorError }, { data: stats, error: statsError }] = await Promise.all([
       supabase.from("parishes").select("*").order("parish_code"),
-      supabase.from("profiles").select("id, full_name, email, role, parish_id, active").in("role", ["volunteer", "coordinator"]).order("full_name"),
+      supabase.from("profiles").select("id, full_name, email, role, parish_id, active").eq("shared_volunteer", false).in("role", ["volunteer", "coordinator"]).order("full_name"),
       supabase.rpc("get_admin_parish_statistics"),
     ]);
     if (parishError || coordinatorError || statsError) return apiError("Parish data could not be loaded.", 503);

@@ -59,18 +59,6 @@ export async function PUT(request: NextRequest) {
   if (value.logo_url && new URL(value.logo_url).protocol !== "https:") return apiError("The church logo must use an HTTPS URL.", 422);
   try {
     const supabase = createSupabaseServiceClient();
-    const { data: current } = await supabase.from("events").select("id, start_date, end_date").eq("is_current", true).maybeSingle();
-    if (!current) return apiError("Event settings could not be loaded.", 503);
-    const [{ count: registrationCount }, { count: checkInCount }] = await Promise.all([
-      supabase.from("registrations").select("id", { count: "exact", head: true }).eq("status", "confirmed"),
-      supabase.from("check_ins").select("id", { count: "exact", head: true }),
-    ]);
-    if (value.capacity < (registrationCount ?? 0)) return apiError("Capacity cannot be lower than the number of registrations already received.", 409);
-    const currentStart = current.start_date ?? "";
-    const currentEnd = current.end_date ?? "";
-    const datesChanged = value.start_date !== currentStart || value.end_date !== currentEnd;
-    if ((checkInCount ?? 0) > 0 && datesChanged) return apiError("Event dates cannot be changed after check-ins have been recorded.", 409);
-    if ((registrationCount ?? 0) > 0 && datesChanged) return apiError("Event dates cannot be changed while confirmed registrations exist.", 409);
     const update = {
       ...value,
       optional_fields: { ...value.optional_fields, email: false, parish_name: false },
@@ -84,9 +72,11 @@ export async function PUT(request: NextRequest) {
       venue: value.venue || null,
       event_description: value.event_description || null,
     };
-    const { data, error: updateError } = await supabase.from("events").update(update).eq("id", current.id).select().single();
+    const { data, error: updateError } = await supabase.from("events").update(update).eq("is_current", true).select().single();
+    if (updateError?.code === "OV001") return apiError("Capacity cannot be lower than the number of confirmed registrations.", 409);
+    if (updateError?.code === "OV002") return apiError("Event dates cannot be changed while confirmed registrations or recorded check-ins exist.", 409);
     if (updateError || !data) return apiError("Event settings could not be saved.", 503);
-    await writeAudit(supabase, profile.id, "update_event_settings", "event", current.id, { fields: Object.keys(update) });
+    await writeAudit(supabase, profile.id, "update_event_settings", "event", data.id, { fields: Object.keys(update) });
     return NextResponse.json({ event: data });
   } catch { return apiError("Event settings could not be saved.", 503); }
 }

@@ -11,7 +11,8 @@ export async function POST(request: NextRequest) {
   if (!hasSupabaseConfig()) return NextResponse.json({ ok: true });
   try {
     const supabase = await createSupabaseServerClient();
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) return apiError("Sign out could not be completed.", 503);
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch { return apiError("Sign out could not be completed.", 503); }
 }

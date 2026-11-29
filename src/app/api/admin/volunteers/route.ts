@@ -14,7 +14,7 @@ export async function GET() {
   if (!hasServiceConfig()) return apiError("Volunteer accounts are unavailable.", 503);
   try {
     const supabase = createSupabaseServiceClient();
-    const { data, error: dbError } = await supabase.from("profiles").select("id, full_name, email, role, active, created_at").order("created_at", { ascending: false }).limit(500);
+    const { data, error: dbError } = await supabase.from("profiles").select("id, full_name, email, role, shared_volunteer, active, created_at").order("shared_volunteer", { ascending: false }).order("created_at", { ascending: false }).limit(500);
     if (dbError) return apiError("Volunteer accounts could not be loaded.", 503);
     return NextResponse.json({ volunteers: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
   } catch { return apiError("Volunteer accounts could not be loaded.", 503); }
@@ -25,30 +25,37 @@ export async function POST(request: NextRequest) {
   if (originError) return originError;
   const { profile, error } = await requireApiRole(["admin"]);
   if (error || !profile) return error;
-  if (!hasServiceConfig()) return apiError("Volunteer invitations are unavailable.", 503);
-  const parsed = z.object({ email: z.string().trim().email().max(254), full_name: z.string().trim().min(2).max(120) }).safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return apiError("Enter a valid name and email address.", 422);
+  if (!hasServiceConfig()) return apiError("Volunteer account setup is unavailable.", 503);
+  const parsed = z.object({
+    email: z.string().trim().email().max(254),
+    password: z.string().min(12).max(128),
+  }).safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return apiError("Enter a valid email and a password of 12 to 128 characters.", 422);
+
   try {
     const supabase = createSupabaseServiceClient();
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
-    let redirectOrigin: string;
-    try {
-      const redirectUrl = new URL(siteUrl);
-      const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(redirectUrl.hostname) || redirectUrl.hostname.endsWith(".localhost");
-      if (process.env.NODE_ENV === "production" && (redirectUrl.protocol !== "https:" || localHost)) {
-        return apiError("Set NEXT_PUBLIC_SITE_URL to the deployed HTTPS domain before inviting staff.", 503);
+    const findShared = () => supabase.from("profiles").select("id").eq("shared_volunteer", true).maybeSingle();
+    const existing = await findShared();
+    if (existing.error) return apiError("Volunteer account setup is unavailable.", 503);
+    if (existing.data) return apiError("The shared volunteer account already exists.", 409);
+
+    const { data, error: createError } = await supabase.auth.admin.createUser({
+      email: parsed.data.email.toLowerCase(),
+      password: parsed.data.password,
+      email_confirm: true,
+      app_metadata: { olvc_shared_volunteer: true },
+    });
+    if (createError || !data.user) {
+      if ((await findShared()).data) return apiError("The shared volunteer account already exists.", 409);
+      if (createError?.code === "email_exists" || createError?.code === "user_already_exists") {
+        return apiError("This email belongs to another account. Choose a dedicated team email.", 409);
       }
-      redirectOrigin = redirectUrl.origin;
-    } catch {
-      return apiError("The staff invitation redirect URL is invalid.", 503);
+      if (createError?.code === "weak_password") return apiError("Choose a stronger password.", 422);
+      return apiError("The shared volunteer account could not be created.", 503);
     }
-    const { data, error: inviteError } = await supabase.auth.admin.inviteUserByEmail(parsed.data.email.toLowerCase(), { redirectTo: `${redirectOrigin}/admin/login`, data: { full_name: parsed.data.full_name } });
-    if (inviteError || !data.user) return apiError("The invitation could not be sent. Check whether this email is already registered.", 409);
-    const { error: profileError } = await supabase.from("profiles").upsert({ id: data.user.id, full_name: parsed.data.full_name, email: parsed.data.email.toLowerCase(), role: "volunteer", active: true });
-    if (profileError) return apiError("The invitation was sent, but the staff profile could not be prepared. Contact the system administrator.", 503);
-    await writeAudit(supabase, profile.id, "invite_volunteer", "profile", data.user.id, { role: "volunteer" });
-    return NextResponse.json({ ok: true }, { status: 201 });
-  } catch { return apiError("The invitation could not be sent.", 503); }
+    await writeAudit(supabase, profile.id, "create_shared_volunteer", "profile", data.user.id);
+    return NextResponse.json({ ok: true }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  } catch { return apiError("The shared volunteer account could not be created.", 503); }
 }
 
 export async function PATCH(request: NextRequest) {
