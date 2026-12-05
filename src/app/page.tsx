@@ -5,6 +5,7 @@ import { SiteFooter, SiteHeader } from "@/components/brand";
 import { defaultEvent, readPublicEvent } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 import { hasTurnstileConfig } from "@/lib/env";
+import { conventionTimes } from "@/lib/convention";
 
 export const dynamic = "force-static";
 export const revalidate = 30;
@@ -59,8 +60,8 @@ export default async function HomePage() {
                   <dd>
                     <strong>{startDate && endDate ? formatEventDates(startDate, endDate) : "Dates to be announced"}</strong>
                     {showPoster && <>
-                      <span>Fri &amp; Sat, 5:00–10:00 pm</span>
-                      <span>Sun, 4:00–10:00 pm</span>
+                      <span>Fri &amp; Sat, {conventionTimes[convention.startDate]}</span>
+                      <span>Sun, {conventionTimes[convention.endDate]}</span>
                     </>}
                   </dd>
                 </div>
@@ -78,6 +79,7 @@ export default async function HomePage() {
                   {isOpen ? "Register now" : "Registration information"}<ArrowRight size={16} aria-hidden="true" />
                 </Link>
                 <p className="hero-status">{availability}</p>
+                <Link href="/ticket" className="text-link">Find my passes <ArrowRight size={15} aria-hidden="true" /></Link>
               </div>
             </div>
 

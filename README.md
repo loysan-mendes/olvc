@@ -5,17 +5,17 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 ## What is included
 
 - Public event site and registration form with mobile normalization, honeypot protection, required Cloudflare Turnstile, and database-backed rate limiting.
-- Atomic PostgreSQL registration. The current event row is locked before checking capacity, mobile uniqueness, and incrementing the registration sequence.
+- Atomic PostgreSQL registration for individuals and families of up to four people per booking. Every attendee gets a separate registration and QR pass, and the full booking must fit within the remaining capacity.
 - Random 256-bit QR tokens. Only a SHA-256 token hash is stored in PostgreSQL; attendee data is never embedded in the QR payload.
-- Digital ticket page with a downloadable PDF pass.
+- Digital ticket page with a downloadable PDF for each attendee. The booking’s private recovery link or code reopens its active passes on any device.
 - Supabase Auth staff login with HTTP-only, same-site cookies and admin/volunteer roles.
 - Camera scanner for phones and laptops. The server verifies every QR; it never approves a scan while offline.
 - Atomic check-in by event-local date, with a unique `(registration_id, event_date)` constraint and a row lock to prevent duplicate entries.
 - Admin dashboard, registration search and management, manual registration, CSV exports, attendance reports, duplicate-scan history, shared volunteer account setup, and event settings.
 - Row-level security, least-privilege grants, rate limits, and audit records for administrative changes.
 - Parish management with generated `OLVC-PAR-NNN` codes, one coordinator assignment per parish, parish-scoped coordinator pages, registration assistance and parish attendance reports.
-- Individual parish-based registrations with selected event dates, a one-person capacity count, versioned event rules and recorded attendee agreement.
-- Public registration uses Cloudflare Turnstile and rate limits. Phone and attendee email verification/collection are paused; mobile numbers are still validated and checked for duplicates.
+- Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. Family members share the booking’s parish, dates and contact number.
+- Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification and attendee email collection are paused.
 - Cancellation records with a reason and administrator audit entry. Cancellation revokes the pass and releases the active capacity slot; a later registration receives a new ID and QR token.
 
 ## Requirements
@@ -33,7 +33,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
    Copy-Item .env.example .env.local
    ```
 
-2. In Supabase, open **SQL Editor** and run [`supabase/migrations/202611240001_initial.sql`](supabase/migrations/202611240001_initial.sql), [`supabase/migrations/202611240002_admin_mfa_hardening.sql`](supabase/migrations/202611240002_admin_mfa_hardening.sql), [`supabase/migrations/202611250001_parish_registration.sql`](supabase/migrations/202611250001_parish_registration.sql), [`supabase/migrations/202611250002_disable_admin_mfa.sql`](supabase/migrations/202611250002_disable_admin_mfa.sql), [`supabase/migrations/202611250003_pause_registration_otp_email.sql`](supabase/migrations/202611250003_pause_registration_otp_email.sql), [`supabase/migrations/202611260001_audit_fixes.sql`](supabase/migrations/202611260001_audit_fixes.sql), then [`supabase/migrations/202611290001_shared_volunteer_and_event_guards.sql`](supabase/migrations/202611290001_shared_volunteer_and_event_guards.sql). The parish migration preserves existing records while adding parish assignments, selected dates, event-rule versions, coordinator access policies, cancellation data and reporting functions. The next two migrations disable administrator MFA and pause attendee OTP/email collection, followed by fixes to parish statistics, rule validation, and OTP-proof constraints. The seventh migration restricts directory columns, guards event capacity and dates, and enables the shared scanner account.
+2. In Supabase, open **SQL Editor** and run the files in [`supabase/migrations`](supabase/migrations) in filename order. The parish migration preserves existing records while adding parish assignments, selected dates, event-rule versions, coordinator access policies, cancellation data and reporting functions. The next two migrations disable administrator MFA and pause attendee OTP/email collection, followed by fixes to parish statistics, rule validation, and OTP-proof constraints. The seventh migration restricts directory columns, guards event capacity and dates, and enables the shared scanner account. The latest migration, [`20261205141930_family_registration_and_pass_reissue.sql`](supabase/migrations/20261205141930_family_registration_and_pass_reissue.sql), adds family bookings and admin pass replacement. Apply it before deploying the corresponding application changes.
 
 3. Fill in `.env.local` with the Supabase project URL, publishable/anon key, and server-only service-role key. Never prefix the service-role key with `NEXT_PUBLIC_`.
 
@@ -101,7 +101,7 @@ Camera scanning must be tested on HTTPS (or localhost) with a real camera and br
 1. Push the project to a Git provider and import it in Vercel.
 2. Add all required environment variables to the Vercel project. Keep `SUPABASE_SERVICE_ROLE_KEY`, `RATE_LIMIT_SECRET`, and Turnstile secret server-only.
 3. Add the public domain to Supabase Auth’s allowed site and redirect URLs, and to the Turnstile widget used for registrations.
-4. Apply all seven Supabase migrations before opening registrations. Create the actual parish records and assign coordinators in the admin portal.
+4. Apply all Supabase migrations before opening registrations. Create the actual parish records and assign coordinators in the admin portal.
 5. Create or verify the initial admin profile, configure the event, and test registration, ticket PDF, volunteer check-in, cancellation, and exports with test accounts.
 6. Keep registration closed until capacity and date settings have been reviewed.
 
@@ -112,7 +112,7 @@ Camera scanning must be tested on HTTPS (or localhost) with a real camera and br
 - Rate-limit buckets are pruned periodically by the database rate-limit function.
 - The scanner denies entry when verification cannot reach Supabase. There is no offline approval mode.
 - Use Supabase automated backups and point-in-time recovery where available. Export registrations and attendance reports before and after the event, and periodically test restoring a backup to a separate project.
-- QR passes are bearer credentials. Attendees should keep them private. An administrator can revoke a pass. Pass recovery is paused, so guests should download and save their QR pass and contact the parish office if it is lost.
+- QR passes and recovery links are bearer credentials. Attendees should keep them private. If someone loses their recovery link or registered before recovery was available, an administrator can verify their identity and select **Replace QR** for their active registration. This invalidates the previous QR and issues a new pass with its own recovery link.
 
 ## Project layout
 

@@ -5,6 +5,7 @@ import { getClientAddress, requireSameOrigin } from "../src/lib/security/request
 import { normalizeMobileNumber } from "../src/lib/validation/mobile";
 import { registrationSchema } from "../src/lib/validation/registration";
 import { formatEventDates } from "../src/lib/format";
+import { conventionTimes } from "../src/lib/convention";
 
 describe("mobile number normalization", () => {
   it("normalizes a valid Indian mobile to E.164", () => {
@@ -41,7 +42,7 @@ describe("registration validation and event dates", () => {
     const result = registrationSchema.safeParse({
       full_name: "  John D'Souza ", mobile_number: "+91 98765 43210", age: "", website: "",
       parish_id: "00000000-0000-4000-8000-000000000001", event_days: ["2026-11-22", "2026-11-24"],
-      assistance_required: "", rules_version: 1, rules_accepted: true,
+      rules_version: 1, rules_accepted: true,
     });
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.full_name).toBe("John D'Souza");
@@ -49,6 +50,23 @@ describe("registration validation and event dates", () => {
   it("rejects short names and oversized age values", () => {
     expect(registrationSchema.safeParse({ full_name: "A", mobile_number: "+919876543210" }).success).toBe(false);
     expect(registrationSchema.safeParse({ full_name: "A Person", mobile_number: "+919876543210", age: 140 }).success).toBe(false);
+  });
+  it("allows family names with one 10-digit contact and rejects oversized mobile input", () => {
+    const booking = {
+      full_name: "A Person", mobile_number: "9876543210", parish_id: "00000000-0000-4000-8000-000000000001",
+      event_days: ["2027-01-22"], rules_version: 1, rules_accepted: true, family_members: [{ full_name: "Child Name" }],
+    };
+    expect(registrationSchema.safeParse(booking).success).toBe(true);
+    expect(registrationSchema.safeParse({ ...booking, mobile_number: "09876543210" }).success).toBe(false);
+    expect(registrationSchema.safeParse({ ...booking, family_members: [{ full_name: " " }] }).success).toBe(false);
+    expect(registrationSchema.safeParse({ ...booking, family_members: Array(3).fill({ full_name: "A Relative" }) }).success).toBe(true);
+    expect(registrationSchema.safeParse({ ...booking, family_members: Array(4).fill({ full_name: "A Relative" }) }).success).toBe(false);
+    expect(registrationSchema.parse({ ...booking, assistance_required: "Old form submission" })).not.toHaveProperty("assistance_required");
+  });
+  it("uses the published convention times for the three January dates", () => {
+    expect(conventionTimes).toEqual({
+      "2027-01-22": "5:00–10:00 pm", "2027-01-23": "5:00–10:00 pm", "2027-01-24": "4:00–10:00 pm",
+    });
   });
   it("requires an active parish choice, at least one day and rules agreement", () => {
     const valid = { full_name: "A Person", mobile_number: "+919876543210", parish_id: "00000000-0000-4000-8000-000000000001", event_days: ["2026-11-22"], rules_version: 1, rules_accepted: true };

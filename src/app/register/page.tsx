@@ -19,7 +19,7 @@ export default async function RegisterPage() {
         <aside className="register-aside">
           <p className="eyebrow">Our Lady of Visitation Church</p>
           <h1 className="serif">Reserve your<br /><em>place.</em></h1>
-          <p className="register-lede">A warm welcome awaits. Register once, choose your parish and the days you will attend, and receive your personal QR pass.</p>
+          <p className="register-lede">Register yourself and any family members attending with you. Each person will receive a separate QR pass.</p>
           <div className="register-event-card">
             <div className="event-card-icon"><span>✝</span></div>
             <div><small>EVENT</small><strong>{event?.event_name ?? "Special Spiritual Gathering"}</strong><span>{formatEventDates(event?.start_date, event?.end_date)}</span></div>
@@ -28,6 +28,7 @@ export default async function RegisterPage() {
         </aside>
         <section className="register-panel card">
           <div className="panel-heading"><span className="eyebrow">Attendee details</span><h2 className="serif">Tell us a little about you.</h2><p>Fields marked with an asterisk are required.</p></div>
+          <p className="register-recovery">Already registered? <Link href="/ticket" className="text-link">Find my passes</Link></p>
           {!event ? <div className="setup-message"><strong>Registration is being prepared.</strong><p>The parish has not opened online registration yet. Please check back or contact the parish office.</p><Link href="/" className="text-link">Return to event page <ArrowLeft size={15} /></Link></div>
             : !turnstileConfigured ? <div className="setup-message"><strong>Online registration is being prepared.</strong><p>The parish will open registration after its anti-spam protection is configured. Please check back or contact the parish office.</p><Link href="/" className="text-link">Return to event page <ArrowLeft size={15} /></Link></div>
             : !event.parishes?.length ? <div className="setup-message"><strong>Parish choices are being prepared.</strong><p>The parish office is setting up the parish list. Please check back later.</p><Link href="/" className="text-link">Return to event page <ArrowLeft size={15} /></Link></div>

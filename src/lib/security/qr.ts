@@ -1,7 +1,17 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 export function createQrToken(): string {
   return randomBytes(32).toString("base64url");
+}
+
+export function createRecoveryCode(): string {
+  return randomBytes(32).toString("hex");
+}
+
+export function bookingQrToken(recoveryCode: string, index: number): string {
+  return createHmac("sha256", Buffer.from(recoveryCode, "hex"))
+    .update(`olvc-booking-v1:${index}`)
+    .digest("base64url");
 }
 
 export function hashQrToken(token: string): string {

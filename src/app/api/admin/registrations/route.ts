@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
-import { createQrToken, hashQrToken } from "@/lib/security/qr";
+import { bookingQrToken, createQrToken, createRecoveryCode, hashQrToken } from "@/lib/security/qr";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
 }
 
 const actionSchema = z.object({
-  action: z.enum(["cancel", "revoke_qr"]), id: z.string().uuid(),
+  action: z.enum(["cancel", "revoke_qr", "reissue_qr"]), id: z.string().uuid(),
   reason: z.string().trim().max(500).optional(), confirm_checked_in: z.boolean().optional(),
 });
 const manualSchema = z.object({
@@ -62,6 +62,15 @@ export async function POST(request: NextRequest) {
     const { action, id } = parsedAction.data;
     try {
       const supabase = createSupabaseServiceClient();
+      if (action === "reissue_qr") {
+        const recoveryCode = createRecoveryCode();
+        const { data, error: reissueError } = await supabase.rpc("reissue_registration_pass", {
+          p_registration_id: id, p_actor_id: profile.id, p_new_token_hash: hashQrToken(bookingQrToken(recoveryCode, 0)),
+        });
+        if (reissueError) return apiError("QR pass could not be replaced.", 503);
+        if (data?.status !== "reissued") return apiError("This registration does not have an active pass.", 409);
+        return NextResponse.json({ recovery_code: recoveryCode }, { headers: { "Cache-Control": "no-store" } });
+      }
       const { data: record } = await supabase.from("registrations").select("registration_number, status").eq("id", id).maybeSingle();
       if (!record) return apiError("Registration not found.", 404);
       if (action === "cancel") {
