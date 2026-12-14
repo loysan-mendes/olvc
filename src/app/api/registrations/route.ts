@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { normalizeMobileNumber, registrationMobileDigits } from "@/lib/validation/mobile";
 import { registrationSchema } from "@/lib/validation/registration";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
-import { hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
+import { deliverPassEmail } from "@/lib/pass-email";
+import { hasPassEmailConfig, hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
 import { apiError, getClientAddress, hashRateKey, requireSameOrigin } from "@/lib/security/request";
 import { bookingQrToken, createRecoveryCode, hashQrToken } from "@/lib/security/qr";
 
@@ -54,9 +55,8 @@ export async function POST(request: NextRequest) {
   const mobile = normalizeMobileNumber(`+91${registrationMobileDigits(parsed.data.mobile_number)}`);
   if (!mobile) return NextResponse.json({ error: "Enter a valid 10-digit mobile number.", fields: { mobile_number: ["Enter a valid 10-digit mobile number."] } }, { status: 422 });
 
-  let supabase;
   try {
-    supabase = createSupabaseServiceClient();
+    const supabase = createSupabaseServiceClient();
     // A whole parish may register over one Wi-Fi connection. Limit bursts at
     // the network level and repeated verified submissions per mobile number.
     const { data: allowed, error: rateError } = await supabase.rpc("consume_rate_limit", {
@@ -92,10 +92,17 @@ export async function POST(request: NextRequest) {
       }],
     });
     if (error) return apiError("Registration could not be completed. Please try again later.", 503);
-    const result = data as { status?: string; registration_number?: string } | null;
+    const result = data as { status?: string; id?: string; registration_number?: string } | null;
     if (result?.status !== "created" || !result.registration_number) {
       const status = result?.status ?? "unavailable";
       return apiError(registrationMessages[status] ?? registrationMessages.unavailable, ["full", "duplicate", "mobile_limit"].includes(status) ? 409 : 400);
+    }
+    const email = parsed.data.email;
+    const id = result.id;
+    if (email && id && hasPassEmailConfig()) {
+      after(async () => {
+        await deliverPassEmail(supabase, id, { email, code: recoveryCode });
+      });
     }
     return NextResponse.json({
       registration_number: result.registration_number,

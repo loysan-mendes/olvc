@@ -6,6 +6,10 @@ export function hasServiceConfig(): boolean {
   return Boolean(hasSupabaseConfig() && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
+export function hasPassEmailConfig(): boolean {
+  return Boolean(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL && process.env.BREVO_SENDER_NAME);
+}
+
 export function hasTurnstileConfig(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY);
 }

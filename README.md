@@ -17,8 +17,16 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 - Row-level security, least-privilege grants, rate limits, and audit records for administrative changes.
 - Parish management with generated `OLVC-PAR-NNN` codes, one coordinator assignment per parish, parish-scoped coordinator pages, registration assistance and parish attendance reports.
 - Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. Each person can choose their own parish and days.
-- Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification and attendee email collection are paused.
+- Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification is paused. Attendees can request a pass by email when Brevo is configured.
 - Cancellation records with a reason and administrator audit entry. Cancellation revokes the pass and releases the active capacity slot; a later registration receives a new ID and QR token.
+
+## Optional pass delivery with Brevo
+
+Apply [the pass email migration](supabase/migrations/20261214071253_optional_pass_email.sql) before enabling the feature. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME` on the server. Use a verified sender and a restricted key with transactional email access. Set `PASS_SITE_ORIGIN` if the public site differs from https://olvc.vercel.app. Leave Brevo credentials unset in test environments to disable the field and sending.
+
+The public form requests email only when configured. After registration the server sends the pass and recovery link in the background. Registration and browser downloads are independent of the provider. The admin registrations screen shows whether Brevo accepted the request, which does not confirm inbox delivery. Check Brevo’s transactional logs for bounces. **Resend pass** uses the original address and QR. Delivery is limited to six requests per address per hour.
+
+Only opted-in registrations have a delivery record. The server encrypts the address and recovery code together using a key derived from the Supabase service role key. Rotating that key makes old delivery records unreadable. Revoking, replacing or cancelling a pass deletes its delivery record. Existing recovery links continue to work until the pass is replaced or disabled.
 
 ## Requirements
 

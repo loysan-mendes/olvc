@@ -16,7 +16,7 @@ function dayLabel(value: string) {
   return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`));
 }
 
-export function RegistrationForm({ event }: { event: EventSettings }) {
+export function RegistrationForm({ event, emailEnabled }: { event: EventSettings; emailEnabled: boolean }) {
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [retryCode, setRetryCode] = useState("");
@@ -60,7 +60,7 @@ export function RegistrationForm({ event }: { event: EventSettings }) {
         if (turnstileSiteKey) { setValue("turnstile_token", ""); setCaptchaKey((key) => key + 1); }
         if (result.fields && typeof result.fields === "object") {
           for (const [field, messages] of Object.entries(result.fields as Record<string, string[]>)) {
-            if (["full_name", "mobile_number", "parish_id", "age", "event_days", "rules_accepted"].includes(field)) {
+            if (["full_name", "mobile_number", "email", "parish_id", "age", "event_days", "rules_accepted"].includes(field)) {
               setError(field as keyof RegistrationInput, { message: messages?.[0] });
             }
           }
@@ -104,6 +104,12 @@ export function RegistrationForm({ event }: { event: EventSettings }) {
         <small className="field-hint" id="mobile-hint">Enter 10 digits. Up to two people can use this number by registering separately.</small>
         {errors.mobile_number && <small className="field-error" role="alert">{errors.mobile_number.message}</small>}
       </div>
+      {emailEnabled && <div className="form-field">
+        <label className="field-label" htmlFor="email">Email address <span className="optional-label">Optional</span></label>
+        <input className="field" id="email" type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(errors.email)} aria-describedby="email-hint" {...register("email")} />
+        <small className="field-hint" id="email-hint">We’ll email your PDF pass and private recovery link here. Check the address carefully and save a copy after registering.</small>
+        {errors.email && <small className="field-error" role="alert">{errors.email.message}</small>}
+      </div>}
       <div className="form-field"><label className="field-label" htmlFor="parish_id">Parish <span>*</span></label><select id="parish_id" className="field" {...register("parish_id")}><option value="">Select your parish</option>{event.parishes?.map((parish) => <option key={parish.id} value={parish.id}>{parish.parish_name}</option>)}</select>{errors.parish_id && <small className="field-error">{errors.parish_id.message}</small>}{!event.parishes?.length && <small className="field-hint">Parish choices will appear after the parish office adds them.</small>}</div>
       <fieldset className="form-field day-choice-field">
         <legend className="field-label">Event days and programme times <span>*</span></legend>

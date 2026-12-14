@@ -4,7 +4,8 @@ import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { bookingQrToken, createQrToken, createRecoveryCode, hashQrToken } from "@/lib/security/qr";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
-import { hasServiceConfig } from "@/lib/env";
+import { deliverPassEmail } from "@/lib/pass-email";
+import { hasPassEmailConfig, hasServiceConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
 import { normalizeMobileNumber } from "@/lib/validation/mobile";
 
@@ -30,7 +31,14 @@ export async function GET(request: NextRequest) {
     if (query) select = select.or(`full_name.ilike.%${query}%,mobile_number.ilike.%${query}%,registration_number.ilike.%${query}%`);
     const { data, count, error: dbError } = await select;
     if (dbError) return apiError("Registrations could not be loaded.", 503);
+    const mailStatus = new Map<string, string>();
+    if (hasPassEmailConfig() && data?.length) {
+      const { data: emails } = await supabase.from("pass_emails")
+        .select("registration_id, status").in("registration_id", data.map(row => row.id));
+      for (const email of emails ?? []) mailStatus.set(email.registration_id, email.status);
+    }
     const registrations = (data ?? []).map((row) => ({
+      pass_email_status: mailStatus.get(row.id) ?? null,
       ...row,
       registration_days: [...(row.registration_days ?? [])].sort((a, b) => a.event_date.localeCompare(b.event_date)),
     }));
@@ -39,7 +47,7 @@ export async function GET(request: NextRequest) {
 }
 
 const actionSchema = z.object({
-  action: z.enum(["cancel", "revoke_qr", "reissue_qr"]), id: z.string().uuid(),
+  action: z.enum(["cancel", "revoke_qr", "reissue_qr", "resend_pass"]), id: z.string().uuid(),
   reason: z.string().trim().max(500).optional(), confirm_checked_in: z.boolean().optional(),
 });
 const manualSchema = z.object({
@@ -62,6 +70,13 @@ export async function POST(request: NextRequest) {
     const { action, id } = parsedAction.data;
     try {
       const supabase = createSupabaseServiceClient();
+      if (action === "resend_pass") {
+        if (!hasPassEmailConfig()) return apiError("Email delivery is unavailable.", 503);
+        const accepted = await deliverPassEmail(supabase, id);
+        await writeAudit(supabase, profile.id, "resend_pass", "registration", id, { accepted });
+        if (!accepted) return apiError("The email could not be sent. Check the pass status and Brevo limits before retrying.", 503);
+        return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+      }
       if (action === "reissue_qr") {
         const recoveryCode = createRecoveryCode();
         const { data, error: reissueError } = await supabase.rpc("reissue_registration_pass", {

@@ -5,6 +5,7 @@ import { registrationMobileDigits } from "./mobile";
 export const registrationSchema = z.object({
   full_name: z.string().trim().min(2, "Enter your full name.").max(120, "Name is too long."),
   age: z.union([z.coerce.number().int().min(1).max(120), z.literal(""), z.undefined()]).optional(),
+  email: z.string().trim().max(254).refine(value => !value || z.email().safeParse(value).success, "Enter a valid email address or leave it blank.").optional(),
   mobile_number: z.string().max(30).refine((value) => /^\d{10}$/.test(registrationMobileDigits(value)), "Enter a 10-digit Indian mobile number."),
   parish_name: z.string().trim().max(120, "Parish name is too long.").optional(),
   parish_id: z.string().uuid("Choose your parish."),

@@ -4,7 +4,7 @@ import { BrandMark } from "@/components/brand";
 import { readPublicEvent } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 import { RegistrationForm } from "@/components/registration-form";
-import { hasTurnstileConfig } from "@/lib/env";
+import { hasPassEmailConfig, hasTurnstileConfig } from "@/lib/env";
 
 export const dynamic = "force-static";
 export const revalidate = 30;
@@ -34,7 +34,7 @@ export default async function RegisterPage() {
             : !event.parishes?.length ? <div className="setup-message"><strong>Parish choices are being prepared.</strong><p>The parish office is setting up the parish list. Please check back later.</p><Link href="/" className="text-link">Return to event page <ArrowLeft size={15} /></Link></div>
             : !event.registration_open || !event.start_date || !event.end_date || (event.available_slots ?? 0) < 1
               ? <div className="setup-message"><strong>{(event.available_slots ?? 0) < 1 && event.registration_open ? "All places have been reserved." : "Registration is not open yet."}</strong><p>{(event.available_slots ?? 0) < 1 && event.registration_open ? "The parish has reached the event capacity." : "Please check back for registration updates."}</p><Link href="/" className="text-link">Return to event page <ArrowLeft size={15} /></Link></div>
-              : <RegistrationForm event={event} />}
+              : <RegistrationForm event={event} emailEnabled={hasPassEmailConfig()} />}
           <div className="form-capacity"><span className="capacity-dot" /> {event ? `${event.available_slots ?? 0} of ${event.capacity} places remaining` : "Event details are being finalized"}</div>
         </section>
       </div>
