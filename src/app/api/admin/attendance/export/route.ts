@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { attendeeSearch } from "@/lib/admin-report-filters";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { readAllRows } from "@/lib/supabase/pagination";
@@ -21,10 +22,13 @@ export async function GET(request: NextRequest) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return apiError("Choose a valid event date.", 422);
   try {
     const supabase = createSupabaseServiceClient();
-    const query = supabase.from("check_ins")
-      .select("id, event_date, checked_in_at, scanner_station, registration:registrations(registration_number, full_name, mobile_number, parish_name), volunteer:profiles(full_name)", { count: "exact" })
+    const search = attendeeSearch(request.nextUrl.searchParams);
+    const join = search ? "registrations!inner" : "registrations";
+    let query = supabase.from("check_ins")
+      .select(`id, event_date, checked_in_at, scanner_station, registration:${join}(registration_number, full_name, mobile_number, parish_name), volunteer:profiles(full_name)`, { count: "exact" })
       .eq("event_date", date).lte("checked_in_at", new Date().toISOString())
       .order("checked_in_at", { ascending: true }).order("id");
+    if (search) query = query.or(search, { referencedTable: "registration" });
     const data = await readAllRows((from, to) => query.range(from, to));
     const rows = data.map((row) => {
       const registration = Array.isArray(row.registration) ? row.registration[0] : row.registration;

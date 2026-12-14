@@ -18,8 +18,8 @@ describe.skipIf(!enabled)("parish registration integration", () => {
     let adminId = ""; let coordinatorId = ""; let volunteerId = "";
     const nowDigits = String(Date.now()).slice(-7);
 
-    const register = async (mobile: string, options: { parishId?: string; actor?: string | null; reason?: string | null; days?: string[] } = {}) => supabase.rpc("register_attendee", {
-      p_full_name: "Integration Test Attendee", p_mobile_number: mobile, p_email: null, p_parish_name: null,
+    const register = async (mobile: string, options: { name?: string; parishId?: string; actor?: string | null; reason?: string | null; days?: string[] } = {}) => supabase.rpc("register_attendee", {
+      p_full_name: options.name ?? "Integration Test Attendee", p_mobile_number: mobile, p_email: null, p_parish_name: null,
       p_age: null, p_qr_token_hash: hashQrToken(createQrToken()), p_admin_actor: options.actor ?? null,
       p_parish_id: options.parishId ?? temporaryParishIds[0], p_event_days: options.days ?? ["2099-12-22"],
       p_assistance: null, p_rules_version: 1, p_duplicate_exception_reason: options.reason ?? null,
@@ -84,8 +84,14 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       const { error: capacityError } = await supabase.from("events").update({ capacity: 8 }).eq("id", temporaryEventId); expect(capacityError).toBeNull();
       const { data: cancelledCandidate } = await supabase.from("registrations").select("mobile_number").eq("id", createdIds[0]).single();
       const duplicateMobile = cancelledCandidate!.mobile_number;
+      // Changing capitalization, spacing or days must not create a second pass for one person.
+      for (const actor of [null, adminId, coordinatorId]) {
+        const duplicate = await register(duplicateMobile, { actor, name: " integration  TEST attendee " });
+        expect(duplicate.error).toBeNull();
+        expect(duplicate.data?.status).toBe("duplicate");
+      }
       // Only one concurrent submission can take the second place on this number.
-      const shared = await Promise.all(Array.from({ length: 5 }, () => register(duplicateMobile)));
+      const shared = await Promise.all(Array.from({ length: 5 }, (_, index) => register(duplicateMobile, { name: `Second Guest ${index}` })));
       for (const attempt of shared) {
         expect(attempt.error).toBeNull();
         if (attempt.data?.id) createdIds.push(attempt.data.id);
@@ -100,7 +106,7 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       const duplicateCheckin = await supabase.from("check_ins").insert({ registration_id: cancelledId, event_date: "2099-12-22", volunteer_id: volunteerId, scanner_station: "integration" });
       expect(duplicateCheckin.error).not.toBeNull();
       const needsConfirmation = await supabase.rpc("cancel_registration", { p_registration_id: cancelledId, p_actor_id: adminId, p_reason: "Disposable integration test", p_confirm_checked_in: false });
-      expect(needsConfirmation.error).toBeNull(); expect((needsConfirmation.data as { status: string }).status).toBe("checkins_require_confirmation");
+      expect(needsConfirmation.error).toBeNull(); expect(needsConfirmation.data).toMatchObject({ status: "checkins_require_confirmation", checkins: 1 });
       const cancelled = await supabase.rpc("cancel_registration", { p_registration_id: cancelledId, p_actor_id: adminId, p_reason: "Disposable integration test", p_confirm_checked_in: true });
       expect(cancelled.error).toBeNull(); expect((cancelled.data as { status: string }).status).toBe("cancelled");
       const { data: cancelledRow } = await supabase.from("registrations").select("status, qr_revoked_at, cancellation_reason").eq("id", cancelledId).single();
@@ -109,7 +115,7 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       const reregisteredValue = reregistered.data as { status: string; id?: string };
       expect(reregistered.error).toBeNull(); expect(reregisteredValue.status).toBe("created"); expect(reregisteredValue.id).not.toBe(cancelledId);
       if (reregisteredValue.id) createdIds.push(reregisteredValue.id);
-      const third = await register(duplicateMobile, { actor: adminId, reason: "Legacy exception" });
+      const third = await register(duplicateMobile, { actor: adminId, name: "Third Guest", reason: "Legacy exception" });
       if (third.data?.id) createdIds.push(third.data.id);
       expect(third.error).toBeNull();
       expect(third.data?.status).toBe("mobile_limit");

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { registrationReport } from "@/lib/admin-report-filters";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { readAllRows } from "@/lib/supabase/pagination";
@@ -19,14 +20,9 @@ export async function GET(request: NextRequest) {
   if (!hasServiceConfig()) return apiError("Export is unavailable.", 503);
   try {
     const supabase = createSupabaseServiceClient();
-    const parishId = request.nextUrl.searchParams.get("parish_id");
-    const assistanceOnly = request.nextUrl.searchParams.get("assistance_only") === "1";
-    if (parishId && !/^[0-9a-f-]{36}$/i.test(parishId)) return apiError("Choose a valid parish.", 422);
-    let query = supabase.from("registrations")
-      .select("id, registration_number, full_name, mobile_number, parish_name, age, status, qr_revoked_at, registered_at, assistance_required, duplicate_mobile_override, duplicate_override_reason, cancellation_reason, accepted_rules_version, registration_days(event_date)", { count: "exact" })
-      .lte("registered_at", new Date().toISOString()).order("registered_at", { ascending: true }).order("id");
-    if (parishId) query = query.eq("parish_id", parishId);
-    if (assistanceOnly) query = query.not("assistance_required", "is", null);
+    const report = registrationReport(supabase, request.nextUrl.searchParams);
+    if (!report) return apiError("Choose valid registration filters.", 422);
+    const query = report.lte("registered_at", new Date().toISOString()).order("registered_at").order("id");
     const data = await readAllRows((from, to) => query.range(from, to));
     const headers = ["Registration ID", "Full name", "Mobile", "Parish", "Age", "Selected dates", "Assistance required", "Shared mobile exception", "Exception reason", "Accepted rules version", "Status", "Cancellation reason", "QR revoked at", "Registered at"];
     const rows = data.map((row) => [row.registration_number, row.full_name, row.mobile_number, row.parish_name, row.age, [...(row.registration_days ?? [])].map((day) => day.event_date).sort().join("; "), row.assistance_required, row.duplicate_mobile_override ? "Yes" : "No", row.duplicate_override_reason, row.accepted_rules_version, row.status, row.cancellation_reason, row.qr_revoked_at, row.registered_at].map(csvCell).join(","));

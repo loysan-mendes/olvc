@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useAdminReport } from "./use-admin-report";
 import { useRouter } from "next/navigation";
 import { Download, LoaderCircle, Plus, Search, X } from "lucide-react";
 import { OTHER_PARISH_ID, PARISH_NAME_LIMIT } from "@/lib/parish";
@@ -12,25 +13,30 @@ function when(value: string) { return new Intl.DateTimeFormat("en-IN", { day: "n
 function dayLabel(value: string) { return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`)); }
 
 export function AdminRegistrations({ event, allParishes }: { event: EventSettings | null; allParishes: ParishOption[] }) {
-  const router = useRouter(); const [rows, setRows] = useState<Registration[]>([]); const [total, setTotal] = useState(0); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(150);
-  const [query, setQuery] = useState(""); const [status, setStatus] = useState("all"); const [parishId, setParishId] = useState(""); const [assistanceOnly, setAssistanceOnly] = useState(false); const [loading, setLoading] = useState(true); const [error, setError] = useState("");
+  const router = useRouter();
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState(""); const [status, setStatus] = useState("all"); const [parishId, setParishId] = useState(""); const [assistanceOnly, setAssistanceOnly] = useState(false); const [actionError, setError] = useState("");
   const [mailNotice, setMailNotice] = useState("");
   const [modal, setModal] = useState(false); const [busyId, setBusyId] = useState(""); const [manualBusy, setManualBusy] = useState(false); const [manualError, setManualError] = useState("");
   const [cancelTarget, setCancelTarget] = useState<Registration | null>(null); const [cancelReason, setCancelReason] = useState(""); const [cancelConfirmCheckedIn, setCancelConfirmCheckedIn] = useState(false); const [cancelRequireConfirm, setCancelRequireConfirm] = useState(false); const [cancelError, setCancelError] = useState("");
   const [parishName, setParishName] = useState("");
   const [fullName, setFullName] = useState(""); const [mobile, setMobile] = useState(""); const [parish, setParish] = useState(""); const [age, setAge] = useState(""); const [days, setDays] = useState<string[]>([]); const [assistance, setAssistance] = useState(""); const [rulesAccepted, setRulesAccepted] = useState(false);
 
-  const load = useCallback(async (search = query, filter = status, parishFilter = parishId, assistanceFilter = assistanceOnly, pageNumber = page) => {
-    setLoading(true); setError("");
-    try {
-      const params = new URLSearchParams(); if (search.trim()) params.set("q", search.trim()); if (filter !== "all") params.set("status", filter); if (parishFilter) params.set("parish_id", parishFilter); if (assistanceFilter) params.set("assistance_only", "1"); if (pageNumber > 1) params.set("page", String(pageNumber));
-      const response = await fetch(`/api/admin/registrations?${params}`, { cache: "no-store" }); const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not load registrations.");
-      setRows(result.registrations); setTotal(result.total ?? result.registrations.length); setPageSize(result.page_size ?? 150);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not load registrations."); }
-    finally { setLoading(false); }
-  }, [query, status, parishId, assistanceOnly, page]);
-  useEffect(() => { const timer = window.setTimeout(() => void load(), 250); return () => window.clearTimeout(timer); }, [load]);
+  const exportParams = new URLSearchParams();
+  if (query.trim()) exportParams.set("q", query.trim());
+  if (status !== "all") exportParams.set("status", status);
+  if (parishId) exportParams.set("parish_id", parishId);
+  if (assistanceOnly) exportParams.set("assistance_only", "1");
+  const params = new URLSearchParams(exportParams);
+  if (page > 1) params.set("page", String(page));
+  const report = useAdminReport<{ registrations: Registration[]; total: number; page_size: number }>(
+    `/api/admin/registrations?${params}`, 250, "Could not load registrations.",
+  );
+  const { loading, refresh } = report;
+  const rows = report.data?.registrations ?? [];
+  const total = report.data?.total ?? rows.length;
+  const pageSize = report.data?.page_size ?? 150;
+  const error = report.error || actionError;
 
   async function resendPass(row: Registration) {
     if (!window.confirm(`Email the current QR pass for ${row.full_name} to the original address? The QR code will stay the same.`)) return;
@@ -41,7 +47,7 @@ export function AdminRegistrations({ event, allParishes }: { event: EventSetting
         body: JSON.stringify({ id: row.id, action: "resend_pass" }),
       });
       const result = await response.json();
-      await load();
+      refresh();
       if (!response.ok) throw new Error(result.error || "The email could not be sent.");
       setMailNotice(`Brevo accepted the pass email for ${row.registration_number}.`);
     } catch (e) { setError(e instanceof Error ? e.message : "The email could not be sent."); }
@@ -54,7 +60,7 @@ export function AdminRegistrations({ event, allParishes }: { event: EventSetting
     try {
       const response = await fetch("/api/admin/registrations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "revoke_qr" }) });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Update failed."); await load();
+      if (!response.ok) throw new Error(result.error || "Update failed."); refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Update failed."); }
     finally { setBusyId(""); }
   }
@@ -88,7 +94,7 @@ export function AdminRegistrations({ event, allParishes }: { event: EventSetting
       const result = await response.json();
       if (response.status === 409 && result.confirmation_required) { setCancelRequireConfirm(true); setCancelError(result.error); return; }
       if (!response.ok) throw new Error(result.error || "Cancellation failed.");
-      closeCancelModal(); await load();
+      closeCancelModal(); refresh();
     } catch (e) { setCancelError(e instanceof Error ? e.message : "Cancellation failed."); }
     finally { setBusyId(""); }
   }
@@ -109,7 +115,6 @@ export function AdminRegistrations({ event, allParishes }: { event: EventSetting
   }
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const exportParams = new URLSearchParams(); if (parishId) exportParams.set("parish_id", parishId); if (assistanceOnly) exportParams.set("assistance_only", "1");
   return <div className="registrations-content"><div className="registration-toolbar"><div className="search-box"><Search size={17} /><input aria-label="Search registrations" placeholder="Search name, mobile or registration ID" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /><select aria-label="Filter by status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="all">All statuses</option><option value="confirmed">Confirmed</option><option value="cancelled">Cancelled</option></select>{allParishes.length ? <select aria-label="Filter by parish" value={parishId} onChange={(e) => { setParishId(e.target.value); setPage(1); }}><option value="">All parishes</option>{allParishes.map((item) => <option key={item.id} value={item.id}>{item.parish_name}{item.active ? "" : " (Inactive)"}</option>)}</select> : null}<label className="filter-checkbox"><input type="checkbox" checked={assistanceOnly} onChange={(e) => { setAssistanceOnly(e.target.checked); setPage(1); }} /> Assistance</label></div><div className="toolbar-actions"><a className="btn btn-outline" href={`/api/admin/registrations/export${exportParams.size ? `?${exportParams}` : ""}`}><Download size={16} /> Export CSV</a><button className="btn btn-primary" onClick={() => setModal(true)}><Plus size={17} /> Add attendee</button></div></div>
     {mailNotice && <div className="settings-notice" role="status">{mailNotice}</div>}
     {error && <div className="admin-error" role="alert">{error}</div>}

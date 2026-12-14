@@ -59,12 +59,25 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
   useEffect(() => {
     const controller = new AbortController();
     const credentials = attempt ? attempt.credentials : initialCredentials(confirmation);
+    // Fragment-only navigation keeps the page mounted, including back/forward.
+    function onHashChange() {
+      controller.abort();
+      setSelected(0);
+      setPassNotice("");
+      setResult(null);
+      const code = window.location.hash.slice(1);
+      setAttempt({ credentials: code ? { recovery_code: code } : null });
+    }
+    window.addEventListener("hashchange", onHashChange);
     void fetchPasses(credentials, controller.signal).then((next) => {
       if (controller.signal.aborted) return;
       setSavedCodes(readSavedCodes());
       setResult(next);
     });
-    return () => controller.abort();
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      controller.abort();
+    };
   }, [attempt, confirmation]);
 
   function openBooking(code: string) {

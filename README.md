@@ -18,6 +18,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 - Parish management with generated `OLVC-PAR-NNN` codes, one coordinator assignment per parish, parish-scoped coordinator pages, registration assistance and parish attendance reports.
 - Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. The [Other parish migration](supabase/migrations/20261214104917_other_parish.sql) adds a shared **Other** option for unlisted parishes. Passes and exports show the name entered for each attendee. Staff can filter these registrations together under **Other**.
 - Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification is paused. Attendees can request a pass by email when Brevo is configured.
+- The [attendee and cancellation migration](supabase/migrations/20261214112734_attendee_duplicates_and_cancellation_count.sql) limits confirmed registrations to one per name and mobile number, ignoring case and extra whitespace. Two different names can still share a phone. Cancellation frees the name and returns the check-in count for staff review.
 - Cancellation records with a reason and administrator audit entry. Cancellation revokes the pass and releases the active capacity slot; a later registration receives a new ID and QR token.
 
 ## Optional pass delivery with Brevo

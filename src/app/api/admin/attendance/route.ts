@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { attendeeSearch } from "@/lib/admin-report-filters";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { readAllRows } from "@/lib/supabase/pagination";
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
   if (error) return error;
   if (!hasServiceConfig()) return apiError("Attendance is unavailable.", 503);
   const date = request.nextUrl.searchParams.get("date") ?? "";
-  const query = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 80).replace(/[^\p{L}\p{N}+@.\-'\s]/gu, "");
+  const query = attendeeSearch(request.nextUrl.searchParams);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return apiError("Choose a valid event date.", 422);
   try {
     const supabase = createSupabaseServiceClient();
@@ -25,9 +26,8 @@ export async function GET(request: NextRequest) {
       .select(`id, event_date, attempted_at, scanner_station, registration_id, ${registrationJoin}(full_name, registration_number, mobile_number), volunteer:profiles(full_name)`, { count: "exact" })
       .eq("event_date", date).eq("result", "duplicate").lte("attempted_at", cutoff).order("attempted_at", { ascending: false }).order("id");
     if (query) {
-      const orFilter = `full_name.ilike.%${query}%,mobile_number.ilike.%${query}%,registration_number.ilike.%${query}%`;
-      select = select.or(orFilter, { referencedTable: "registration" });
-      attemptsQuery = attemptsQuery.or(orFilter, { referencedTable: "registration" });
+      select = select.or(query, { referencedTable: "registration" });
+      attemptsQuery = attemptsQuery.or(query, { referencedTable: "registration" });
     }
     const [attendance, duplicates] = await Promise.all([
       readAllRows((from, to) => select.range(from, to)),

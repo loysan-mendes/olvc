@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { registrationReport } from "@/lib/admin-report-filters";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { bookingQrToken, createQrToken, createRecoveryCode, hashQrToken } from "@/lib/security/qr";
@@ -17,8 +18,6 @@ export async function GET(request: NextRequest) {
   const { error } = await requireApiRole(["admin"]);
   if (error) return error;
   if (!hasServiceConfig()) return apiError("Registrations are unavailable.", 503);
-  const query = (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 80).replace(/[^\p{L}\p{N}+@.\-'\s]/gu, "");
-  const status = request.nextUrl.searchParams.get("status"); const parishId = request.nextUrl.searchParams.get("parish_id"); const assistanceOnly = request.nextUrl.searchParams.get("assistance_only") === "1";
   const pageParam = Number(request.nextUrl.searchParams.get("page") ?? "1");
   const page = Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
   const pageSize = 150;
@@ -26,12 +25,9 @@ export async function GET(request: NextRequest) {
   const to = from + pageSize - 1;
   try {
     const supabase = createSupabaseServiceClient();
-    let select = supabase.from("registrations").select("id, registration_number, full_name, mobile_number, parish_name, parish_id, age, status, qr_revoked_at, registered_at, assistance_required, duplicate_mobile_override, duplicate_override_reason, cancellation_reason, accepted_rules_version, rules_accepted_at, registration_days(event_date)", { count: "exact" }).order("registered_at", { ascending: false }).range(from, to);
-    if (status === "confirmed" || status === "cancelled") select = select.eq("status", status);
-    if (parishId && /^[0-9a-f-]{36}$/i.test(parishId)) select = select.eq("parish_id", parishId);
-    if (assistanceOnly) select = select.not("assistance_required", "is", null);
-    if (query) select = select.or(`full_name.ilike.%${query}%,mobile_number.ilike.%${query}%,registration_number.ilike.%${query}%`);
-    const { data, count, error: dbError } = await select;
+    const report = registrationReport(supabase, request.nextUrl.searchParams);
+    if (!report) return apiError("Choose valid registration filters.", 422);
+    const { data, count, error: dbError } = await report.order("registered_at", { ascending: false }).order("id").range(from, to);
     if (dbError) return apiError("Registrations could not be loaded.", 503);
     const mailStatus = new Map<string, string>();
     if (hasPassEmailConfig() && data?.length) {
@@ -98,7 +94,12 @@ export async function POST(request: NextRequest) {
         });
         if (cancelError) return apiError("Registration could not be cancelled.", 503);
         const result = data as { status?: string; checkins?: number };
-        if (result.status === "checkins_require_confirmation") return NextResponse.json({ error: `This attendee has ${result.checkins ?? 0} recorded check-in(s). Confirm cancellation after reviewing their attendance.`, confirmation_required: true }, { status: 409 });
+        if (result.status === "checkins_require_confirmation") {
+          const attendance = result.checkins && result.checkins > 0
+            ? `${result.checkins} recorded check-in${result.checkins === 1 ? "" : "s"}`
+            : "recorded check-ins";
+          return NextResponse.json({ error: `This attendee has ${attendance}. Review their attendance before confirming cancellation.`, confirmation_required: true }, { status: 409 });
+        }
         if (result.status !== "cancelled") return apiError(result.status === "not_found" ? "Registration not found." : "Registration could not be cancelled.", result.status === "not_found" ? 404 : 409);
       } else {
         const { error: updateError } = await supabase.from("registrations").update({ qr_revoked_at: new Date().toISOString() }).eq("id", id);

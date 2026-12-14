@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useAdminReport } from "./use-admin-report";
 import Link from "next/link";
 import { Download, LoaderCircle, Search } from "lucide-react";
 import type { EventSettings } from "@/lib/event";
@@ -18,25 +19,16 @@ export function AdminAttendance({ event }: { event: EventSettings | null }) {
   })();
   const [date, setDate] = useState(days[0]?.value ?? "");
   const [query, setQuery] = useState("");
-  const [attendance, setAttendance] = useState<CheckIn[]>([]);
-  const [duplicates, setDuplicates] = useState<Duplicate[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    if (!date) return;
-    setLoading(true); setError("");
-    try {
-      const params = new URLSearchParams({ date }); if (query.trim()) params.set("q", query.trim());
-      const response = await fetch(`/api/admin/attendance?${params}`, { cache: "no-store" }); const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not load attendance.");
-      setAttendance(result.attendance); setDuplicates(result.duplicates);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not load attendance."); }
-    finally { setLoading(false); }
-  }, [date, query]);
-  useEffect(() => { const timer = window.setTimeout(() => void load(), 200); return () => window.clearTimeout(timer); }, [load]);
+  const params = new URLSearchParams({ date });
+  if (query.trim()) params.set("q", query.trim());
+  const { data, loading, error } = useAdminReport<{ attendance: CheckIn[]; duplicates: Duplicate[] }>(
+    date ? `/api/admin/attendance?${params}` : "", 200, "Could not load attendance.",
+  );
+  const attendance = data?.attendance ?? [];
+  const duplicates = data?.duplicates ?? [];
 
   if (!days.length) return <div className="admin-empty card">Configure the event dates before viewing attendance. <Link href="/admin/settings">Open event settings</Link></div>;
-  return <div className="attendance-content"><div className="attendance-toolbar"><label className="date-select-label">Event day<select className="field" value={date} onChange={(e) => setDate(e.target.value)}>{days.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}</select></label><div className="attendance-search"><Search size={17} /><input aria-label="Search attendee" placeholder="Search attendee or registration ID" value={query} onChange={(e) => setQuery(e.target.value)} /></div><a className="btn btn-outline" href={`/api/admin/attendance/export?date=${date}`}><Download size={16} /> Export day</a></div>
+  return <div className="attendance-content"><div className="attendance-toolbar"><label className="date-select-label">Event day<select className="field" value={date} onChange={(e) => setDate(e.target.value)}>{days.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}</select></label><div className="attendance-search"><Search size={17} /><input aria-label="Search attendee" placeholder="Search attendee or registration ID" value={query} onChange={(e) => setQuery(e.target.value)} /></div><a className="btn btn-outline" href={`/api/admin/attendance/export?${params}`}><Download size={16} /> {query.trim() ? "Export results" : "Export day"}</a></div>
     {error && <div className="admin-error" role="alert">{error}</div>}
     <section className="attendance-section card"><div className="attendance-section-title"><div><span className="eyebrow">Verified entries</span><h2 className="serif">Checked in</h2></div><strong>{loading ? "…" : attendance.length.toLocaleString()}</strong></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Attendee</th><th>Registration ID</th><th>Check-in time</th><th>Volunteer</th><th>Station</th></tr></thead><tbody>{attendance.map((item) => { const reg = one(item.registration); const volunteer = one(item.volunteer); return <tr key={item.id}><td><strong>{reg?.full_name ?? "Attendee"}</strong><small className="table-subline">{reg?.mobile_number ?? ""}</small></td><td className="table-mono">{reg?.registration_number ?? "—"}</td><td>{clock(item.checked_in_at)}</td><td>{volunteer?.full_name ?? "—"}</td><td>{item.scanner_station || "—"}</td></tr>; })}</tbody></table>{!loading && attendance.length === 0 && <div className="admin-empty">No verified check-ins for this day yet.</div>}{loading && <div className="admin-empty"><LoaderCircle size={18} className="spin" /> Loading attendance…</div>}</div></section>
     <section className="attendance-section card duplicate-section"><div className="attendance-section-title"><div><span className="eyebrow">Entry control</span><h2 className="serif">Duplicate scan attempts</h2></div><strong>{loading ? "…" : duplicates.length.toLocaleString()}</strong></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Attendee</th><th>Registration ID</th><th>Attempt time</th><th>Volunteer</th><th>Station</th></tr></thead><tbody>{duplicates.map((item) => { const reg = one(item.registration); const volunteer = one(item.volunteer); return <tr key={item.id}><td>{reg?.full_name ?? "Attendee"}</td><td className="table-mono">{reg?.registration_number ?? "—"}</td><td>{clock(item.attempted_at)}</td><td>{volunteer?.full_name ?? "—"}</td><td>{item.scanner_station || "—"}</td></tr>; })}</tbody></table>{!loading && duplicates.length === 0 && <div className="admin-empty">No duplicate scans recorded for this day.</div>}</div></section>
