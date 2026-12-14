@@ -1,7 +1,8 @@
+import type { Viewport } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, CalendarDays, MapPin } from "lucide-react";
-import { SiteFooter, SiteHeader } from "@/components/brand";
+import { churchLocation, SiteFooter, SiteHeader } from "@/components/brand";
 import { defaultEvent, readPublicEvent } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 import { hasTurnstileConfig } from "@/lib/env";
@@ -9,14 +10,14 @@ import { conventionTimes, defaultConventionGuidelines } from "@/lib/convention";
 
 export const dynamic = "force-static";
 export const revalidate = 30;
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 const convention = {
   name: "Grace Anointing Bible Convention",
   startDate: "2027-01-22",
   endDate: "2027-01-24",
   priest: "Rev. Fr. Dominic Valanmanal",
-  venue: "Our Lady of the Visitation Church",
-  address: "Sector 42A, Seawoods, Nerul (W), Navi Mumbai",
+  venue: churchLocation.name,
   poster: "/grace-anointing-bible-convention-poster.jpeg",
 };
 
@@ -33,7 +34,11 @@ export default async function HomePage() {
   const guest = event.visiting_priest_name || (isConvention ? convention.priest : null);
   const guidelines = liveEvent ? liveEvent.event_rules ?? [] : defaultConventionGuidelines;
   const venue = event.venue || (isConvention ? convention.venue : null);
-  const showAddress = showPoster && (!event.venue || [event.church_name, convention.venue].includes(event.venue));
+  // The published convention venue may include the older, abbreviated address.
+  const showAddress = showPoster && (
+    !event.venue || [event.church_name, convention.venue].includes(event.venue) ||
+    event.venue.startsWith(`${convention.venue} Seawoods,`)
+  );
   const turnstileConfigured = hasTurnstileConfig();
   const canRegister = Boolean(turnstileConfigured && liveEvent?.registration_open && liveEvent.start_date && liveEvent.end_date);
   const slots = liveEvent?.available_slots ?? 0;
@@ -72,8 +77,12 @@ export default async function HomePage() {
                 <div className="hero-fact">
                   <dt><MapPin size={20} aria-hidden="true" />Venue</dt>
                   <dd>
-                    <strong>{venue || "Venue details to be announced"}</strong>
-                    {showAddress && <span>{convention.address}</span>}
+                    <strong>{showAddress ? convention.venue : venue || "Venue details to be announced"}</strong>
+                    {showAddress && (
+                      <a className="venue-address" href={churchLocation.mapsUrl} target="_blank" rel="noopener noreferrer">
+                        {churchLocation.address}
+                      </a>
+                    )}
                   </dd>
                 </div>
               </dl>
