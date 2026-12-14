@@ -8,7 +8,7 @@ const serviceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
 const enabled = Boolean(url && serviceKey && process.env.OLVC_TEST_DB_CONFIRM === "discardable-event-database");
 
 describe.skipIf(!enabled)("parish registration integration", () => {
-  it("enforces capacity, mobile uniqueness, parish scope, day selection and cancellation", async () => {
+  it("enforces capacity, the two-person mobile limit, parish scope, day selection and cancellation", async () => {
     const supabase = createClient(url!, serviceKey!, { auth: { autoRefreshToken: false, persistSession: false } });
     const { data: current, error: readError } = await supabase.from("events").select("id").eq("is_current", true).maybeSingle();
     expect(readError).toBeNull();
@@ -81,11 +81,18 @@ describe.skipIf(!enabled)("parish registration integration", () => {
         expect(reduceCapacity.error).toBeNull();
       }
 
-      const { error: capacityError } = await supabase.from("events").update({ capacity: 4 }).eq("id", temporaryEventId); expect(capacityError).toBeNull();
+      const { error: capacityError } = await supabase.from("events").update({ capacity: 8 }).eq("id", temporaryEventId); expect(capacityError).toBeNull();
       const { data: cancelledCandidate } = await supabase.from("registrations").select("mobile_number").eq("id", createdIds[0]).single();
       const duplicateMobile = cancelledCandidate!.mobile_number;
-      const duplicateAttempt = await register(duplicateMobile);
-      expect(duplicateAttempt.error).toBeNull(); expect((duplicateAttempt.data as { status: string }).status).toBe("duplicate");
+      // Only one concurrent submission can take the second place on this number.
+      const shared = await Promise.all(Array.from({ length: 5 }, () => register(duplicateMobile)));
+      for (const attempt of shared) {
+        expect(attempt.error).toBeNull();
+        if (attempt.data?.id) createdIds.push(attempt.data.id);
+      }
+      expect(shared.map(({ data }) => data.status).sort()).toEqual([
+        "created", "mobile_limit", "mobile_limit", "mobile_limit", "mobile_limit",
+      ]);
 
       const cancelledId = createdIds[0];
       const { error: checkinError } = await supabase.from("check_ins").insert({ registration_id: cancelledId, event_date: "2099-12-22", volunteer_id: volunteerId, scanner_station: "integration" });
@@ -102,14 +109,10 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       const reregisteredValue = reregistered.data as { status: string; id?: string };
       expect(reregistered.error).toBeNull(); expect(reregisteredValue.status).toBe("created"); expect(reregisteredValue.id).not.toBe(cancelledId);
       if (reregisteredValue.id) createdIds.push(reregisteredValue.id);
-      const sharedMobile = await register(duplicateMobile, { actor: adminId, reason: "Family members share a phone" });
-      const sharedMobileValue = sharedMobile.data as { status: string; id?: string };
-      expect(sharedMobile.error).toBeNull(); expect(sharedMobileValue.status).toBe("created");
-      if (sharedMobileValue.id) {
-        createdIds.push(sharedMobileValue.id);
-        const { data: override } = await supabase.from("registrations").select("duplicate_mobile_override, duplicate_override_reason, duplicate_override_by").eq("id", sharedMobileValue.id).single();
-        expect(override?.duplicate_mobile_override).toBe(true); expect(override?.duplicate_override_reason).toBe("Family members share a phone"); expect(override?.duplicate_override_by).toBe(adminId);
-      }
+      const third = await register(duplicateMobile, { actor: adminId, reason: "Legacy exception" });
+      if (third.data?.id) createdIds.push(third.data.id);
+      expect(third.error).toBeNull();
+      expect(third.data?.status).toBe("mobile_limit");
 
       const wrongParishMobile = `+1999${nowDigits}99`;
       const wrongParish = await register(wrongParishMobile, { actor: coordinatorId, parishId: temporaryParishIds[1] });

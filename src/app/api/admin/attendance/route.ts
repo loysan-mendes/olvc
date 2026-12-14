@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { readAllRows } from "@/lib/supabase/pagination";
 import { apiError } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
 
@@ -16,20 +17,22 @@ export async function GET(request: NextRequest) {
   try {
     const supabase = createSupabaseServiceClient();
     const registrationJoin = query ? "registration:registrations!inner" : "registration:registrations";
-    let select = supabase.from("check_ins").select(`id, event_date, checked_in_at, scanner_station, volunteer_id, ${registrationJoin}(id, full_name, registration_number, mobile_number), volunteer:profiles(full_name)`).eq("event_date", date).order("checked_in_at", { ascending: false }).limit(2000);
-    let attemptsQuery = supabase.from("scan_attempts").select(`id, event_date, attempted_at, scanner_station, registration_id, ${registrationJoin}(full_name, registration_number, mobile_number), volunteer:profiles(full_name)`).eq("event_date", date).eq("result", "duplicate").order("attempted_at", { ascending: false }).limit(1000);
+    const cutoff = new Date().toISOString();
+    let select = supabase.from("check_ins")
+      .select(`id, event_date, checked_in_at, scanner_station, volunteer_id, ${registrationJoin}(id, full_name, registration_number, mobile_number), volunteer:profiles(full_name)`, { count: "exact" })
+      .eq("event_date", date).lte("checked_in_at", cutoff).order("checked_in_at", { ascending: false }).order("id");
+    let attemptsQuery = supabase.from("scan_attempts")
+      .select(`id, event_date, attempted_at, scanner_station, registration_id, ${registrationJoin}(full_name, registration_number, mobile_number), volunteer:profiles(full_name)`, { count: "exact" })
+      .eq("event_date", date).eq("result", "duplicate").lte("attempted_at", cutoff).order("attempted_at", { ascending: false }).order("id");
     if (query) {
       const orFilter = `full_name.ilike.%${query}%,mobile_number.ilike.%${query}%,registration_number.ilike.%${query}%`;
       select = select.or(orFilter, { referencedTable: "registration" });
       attemptsQuery = attemptsQuery.or(orFilter, { referencedTable: "registration" });
     }
-    const [checkins, attempts] = await Promise.all([
-      select,
-      attemptsQuery,
+    const [attendance, duplicates] = await Promise.all([
+      readAllRows((from, to) => select.range(from, to)),
+      readAllRows((from, to) => attemptsQuery.range(from, to)),
     ]);
-    const data = checkins.data;
-    const dbError = checkins.error || attempts.error;
-    if (dbError) return apiError("Attendance could not be loaded.", 503);
-    return NextResponse.json({ attendance: data ?? [], duplicates: attempts.data ?? [] }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ attendance, duplicates }, { headers: { "Cache-Control": "no-store" } });
   } catch { return apiError("Attendance could not be loaded.", 503); }
 }

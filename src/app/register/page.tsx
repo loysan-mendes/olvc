@@ -19,7 +19,7 @@ export default async function RegisterPage() {
         <aside className="register-aside">
           <p className="eyebrow">Our Lady of Visitation Church</p>
           <h1 className="serif">Reserve your<br /><em>place.</em></h1>
-          <p className="register-lede">Register yourself and any family members attending with you. Each person will receive a separate QR pass.</p>
+          <p className="register-lede">Register one person at a time. Each attendee gets a personal QR pass and a private recovery link.</p>
           <div className="register-event-card">
             <div className="event-card-icon"><span>✝</span></div>
             <div><small>EVENT</small><strong>{event?.event_name ?? "Special Spiritual Gathering"}</strong><span>{formatEventDates(event?.start_date, event?.end_date)}</span></div>

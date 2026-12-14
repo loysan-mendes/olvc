@@ -5,16 +5,18 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 ## What is included
 
 - Public event site and registration form with mobile normalization, honeypot protection, required Cloudflare Turnstile, and database-backed rate limiting.
-- Atomic PostgreSQL registration for individuals and families of up to four people per booking. Every attendee gets a separate registration and QR pass, and the full booking must fit within the remaining capacity.
+- Each submission registers one person with a separate QR pass and recovery link. A mobile number can have up to two confirmed attendees across online and staff registrations. Cancelling frees a place. Existing family passes remain valid and count towards the limit.
 - Random 256-bit QR tokens. Only a SHA-256 token hash is stored in PostgreSQL; attendee data is never embedded in the QR payload.
 - Digital ticket page with a downloadable PDF for each attendee. The booking’s private recovery link or code reopens its active passes on any device.
+- Guests can opt in to saving multiple bookings on a personal device. Opening or removing a saved booking is a separate action on the pass recovery page.
 - Supabase Auth staff login with HTTP-only, same-site cookies and admin/volunteer roles.
 - Camera scanner for phones and laptops. The server verifies every QR; it never approves a scan while offline.
+- If a scan times out, **Retry this scan** checks the original request. Starting a new scan still checks for an existing admission.
 - Atomic check-in by event-local date, with a unique `(registration_id, event_date)` constraint and a row lock to prevent duplicate entries.
 - Admin dashboard, registration search and management, manual registration, CSV exports, attendance reports, duplicate-scan history, shared volunteer account setup, and event settings.
 - Row-level security, least-privilege grants, rate limits, and audit records for administrative changes.
 - Parish management with generated `OLVC-PAR-NNN` codes, one coordinator assignment per parish, parish-scoped coordinator pages, registration assistance and parish attendance reports.
-- Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. Family members share the booking’s parish, dates and contact number.
+- Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. Each person can choose their own parish and days.
 - Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification and attendee email collection are paused.
 - Cancellation records with a reason and administrator audit entry. Cancellation revokes the pass and releases the active capacity slot; a later registration receives a new ID and QR token.
 
@@ -33,7 +35,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
    Copy-Item .env.example .env.local
    ```
 
-2. In Supabase, open **SQL Editor** and run the files in [`supabase/migrations`](supabase/migrations) in filename order. The parish migration preserves existing records while adding parish assignments, selected dates, event-rule versions, coordinator access policies, cancellation data and reporting functions. The next two migrations disable administrator MFA and pause attendee OTP/email collection, followed by fixes to parish statistics, rule validation, and OTP-proof constraints. The seventh migration restricts directory columns, guards event capacity and dates, and enables the shared scanner account. The latest migration, [`20261205141930_family_registration_and_pass_reissue.sql`](supabase/migrations/20261205141930_family_registration_and_pass_reissue.sql), adds family bookings and admin pass replacement. Apply it before deploying the corresponding application changes.
+2. In Supabase, open **SQL Editor** and run the files in [`supabase/migrations`](supabase/migrations) in filename order. The parish migration preserves existing records while adding parish assignments, selected dates, event-rule versions, coordinator access policies, cancellation data and reporting functions. The next two migrations disable administrator MFA and pause attendee OTP/email collection, followed by fixes to parish statistics, rule validation, and OTP-proof constraints. The seventh migration restricts directory columns, guards event capacity and dates, and enables the shared scanner account. The [family registration migration](supabase/migrations/20261205141930_family_registration_and_pass_reissue.sql) adds family bookings and admin pass replacement. The [booking limit migration](supabase/migrations/20261205151341_align_public_booking_limit.sql) updates databases that received the original booking function. Apply the [scanner retry migration](supabase/migrations/20261214060151_retry_safe_check_in.sql) before deploying the scanner changes. Apply [individual registration](supabase/migrations/20261214060234_individual_registration.sql) and [attendee guidelines](supabase/migrations/20261214060239_attendee_guidelines.sql) together with the new form. The latter publishes a new version and preserves the rules previously accepted by existing attendees.
 
 3. Fill in `.env.local` with the Supabase project URL, publishable/anon key, and server-only service-role key. Never prefix the service-role key with `NEXT_PUBLIC_`.
 
@@ -86,7 +88,7 @@ npm test
 npm run build
 ```
 
-The regular test suite covers phone normalization, registration validation, QR token generation/hash/payload handling, and event date formatting. `tests/registration-concurrency.integration.test.ts` exercises real concurrent capacity enforcement, parish ID generation and scope, duplicate rejection and override, selected days, cancellation, QR revocation, and re-registration. It is skipped unless all of these are set:
+The regular test suite covers phone normalization, registration validation, QR token generation/hash/payload handling, and event date formatting. `tests/registration-concurrency.integration.test.ts` exercises real concurrent capacity enforcement, parish ID generation and scope, concurrent enforcement of the two-registration limit and rejection of staff overrides, selected days, cancellation, QR revocation, and re-registration. It is skipped unless all of these are set:
 
 - `SUPABASE_TEST_URL`
 - `SUPABASE_TEST_SERVICE_ROLE_KEY`

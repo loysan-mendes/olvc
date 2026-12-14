@@ -19,6 +19,7 @@ export function SiteHeader({ churchName, logoUrl }: { churchName?: string; logoU
         <BrandMark churchName={churchName} logoUrl={logoUrl} />
         <nav aria-label="Main navigation" className="header-nav">
           <Link href="/#details">Event details</Link>
+          <Link href="/#guidelines">Guidelines</Link>
           <Link href="/#about">About</Link>
           <Link href="/#faq">FAQs</Link>
         </nav>

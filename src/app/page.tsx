@@ -5,7 +5,7 @@ import { SiteFooter, SiteHeader } from "@/components/brand";
 import { defaultEvent, readPublicEvent } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 import { hasTurnstileConfig } from "@/lib/env";
-import { conventionTimes } from "@/lib/convention";
+import { conventionTimes, defaultConventionGuidelines } from "@/lib/convention";
 
 export const dynamic = "force-static";
 export const revalidate = 30;
@@ -31,6 +31,7 @@ export default async function HomePage() {
   const showPoster = isConvention && startDate === convention.startDate && endDate === convention.endDate;
   const eventName = event.event_name === defaultEvent.event_name ? convention.name : event.event_name;
   const guest = event.visiting_priest_name || (isConvention ? convention.priest : null);
+  const guidelines = liveEvent ? liveEvent.event_rules ?? [] : defaultConventionGuidelines;
   const venue = event.venue || (isConvention ? convention.venue : null);
   const showAddress = showPoster && (!event.venue || [event.church_name, convention.venue].includes(event.venue));
   const turnstileConfigured = hasTurnstileConfig();
@@ -52,7 +53,10 @@ export default async function HomePage() {
               <h1 className="serif" id="event-title">
                 {eventName === convention.name ? <>Grace Anointing <em>Bible Convention</em></> : eventName}
               </h1>
-              {guest && <p className="hero-guest">Led by <strong>{guest}</strong></p>}
+              {guest && <p className="hero-guest">
+                Led by <strong>{guest}</strong>
+                {guest === convention.priest && <span>Founder and Director<br />Marian Retreat Centre<br />Anakkara, Kerala</span>}
+              </p>}
 
               <dl className="hero-facts" id="details">
                 <div className="hero-fact">
@@ -60,8 +64,8 @@ export default async function HomePage() {
                   <dd>
                     <strong>{startDate && endDate ? formatEventDates(startDate, endDate) : "Dates to be announced"}</strong>
                     {showPoster && <>
-                      <span>Fri &amp; Sat, {conventionTimes[convention.startDate]}</span>
-                      <span>Sun, {conventionTimes[convention.endDate]}</span>
+                      <span>Programme on Fri &amp; Sat, {conventionTimes[convention.startDate]}</span>
+                      <span>Programme on Sun, {conventionTimes[convention.endDate]}</span>
                     </>}
                   </dd>
                 </div>
@@ -96,6 +100,16 @@ export default async function HomePage() {
             </figure>
           </div>
         </section>
+
+        {guidelines.length > 0 && (
+          <section className="guidelines-section" id="guidelines" aria-labelledby="guidelines-heading">
+            <div className="container">
+              {showPoster && <p className="eyebrow">Grace Anointing Bible Convention Mumbai 2027</p>}
+              <h2 className="serif" id="guidelines-heading">Guidelines for attendees</h2>
+              <ol>{guidelines.map((rule, index) => <li key={index}>{rule}</li>)}</ol>
+            </div>
+          </section>
+        )}
 
         {showPoster && (
           <section className="poster-section" aria-labelledby="poster-heading">
@@ -135,9 +149,9 @@ export default async function HomePage() {
         </section>
 
         <section className="faq-section" id="faq"><div className="container faq-grid"><div><h2 className="serif">Questions &amp; answers</h2></div>
-          <div className="faq-list"><details><summary>How do I reserve a place?<span aria-hidden="true">+</span></summary><p>Complete the online form with your name, mobile number, parish, selected event days, and acceptance of the event rules. A personal QR pass will be shown after registration while places remain available.</p></details>
+          <div className="faq-list"><details><summary>How do I reserve a place?<span aria-hidden="true">+</span></summary><p>Register each person separately. Up to two attendees can use the same mobile number. Each person chooses their own days and receives a separate QR pass and private recovery link.</p></details>
             <details><summary>Do I need to register for each day?<span aria-hidden="true">+</span></summary><p>Register once and select the days you plan to attend. Your QR pass is valid on your selected days only.</p></details>
-            <details><summary>What should I bring?<span aria-hidden="true">+</span></summary><p>Please bring your QR pass on your phone or as a printed copy, and follow the published event rules displayed during registration and on your pass.</p></details>
+            <details><summary>What should I bring?<span aria-hidden="true">+</span></summary><p>Please bring your QR pass on your phone or as a printed copy, and check the <a className="text-link" href="#guidelines">attendee guidelines</a> before you travel.</p></details>
             <details><summary>Where can I ask for help?<span aria-hidden="true">+</span></summary><p>Please contact the parish office using the details in the footer.</p></details>
           </div></div></section>
       </main>

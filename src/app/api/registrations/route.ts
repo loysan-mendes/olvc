@@ -26,8 +26,9 @@ async function verifyTurnstile(token: string, request: NextRequest): Promise<boo
 }
 
 const registrationMessages: Record<string, string> = {
-  duplicate: "A registration with this mobile number already exists. Use Find my passes or contact the parish office for help.",
-  full: "There are not enough places left for everyone in this booking.",
+  mobile_limit: "This mobile number already has two active registrations. Use Find my passes or contact the parish office for help.",
+  duplicate: "This registration already exists. Use Find my passes or contact the parish office for help.",
+  full: "All places have been reserved.",
   closed: "Registration is currently closed. Please contact the parish office.",
   unavailable: "Registration is temporarily unavailable. Please try again later.",
   invalid: "Please check your details and try again.",
@@ -43,7 +44,11 @@ export async function POST(request: NextRequest) {
   try { body = await request.json(); }
   catch { return apiError("Please submit a valid registration form."); }
   const parsed = registrationSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: "Please check your details.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
+  if (!parsed.success) {
+    const fields = parsed.error.flatten().fieldErrors;
+    const error = fields.family_members ? "Please refresh the page and register each person separately." : "Please check your details.";
+    return NextResponse.json({ error, fields }, { status: 422 });
+  }
   if (parsed.data.website) return apiError("Please try again.", 400);
   if (!parsed.data.turnstile_token) return apiError("Please complete the anti-spam check and try again.", 422);
   const mobile = normalizeMobileNumber(`+91${registrationMobileDigits(parsed.data.mobile_number)}`);
@@ -74,24 +79,23 @@ export async function POST(request: NextRequest) {
     if (!parish) return apiError("Choose an active parish.", 422);
     if (parsed.data.rules_version !== event.rules_version || parsed.data.rules_accepted !== true) return apiError("The event rules have changed. Review and accept the current rules before registering.", 409);
     const recoveryCode = parsed.data.recovery_code ?? createRecoveryCode();
-    const attendees = [parsed.data, ...(parsed.data.family_members ?? [])].map((attendee, index) => ({
-      full_name: attendee.full_name,
-      age: optional.age && typeof attendee.age === "number" ? attendee.age : null,
-      qr_token_hash: hashQrToken(bookingQrToken(recoveryCode, index)),
-    }));
     const { data, error } = await supabase.rpc("register_booking", {
       p_mobile_number: mobile,
       p_parish_name: parish.parish_name,
       p_parish_id: parsed.data.parish_id,
       p_event_days: parsed.data.event_days,
       p_rules_version: parsed.data.rules_version,
-      p_attendees: attendees,
+      p_attendees: [{
+        full_name: parsed.data.full_name,
+        age: optional.age && typeof parsed.data.age === "number" ? parsed.data.age : null,
+        qr_token_hash: hashQrToken(bookingQrToken(recoveryCode, 0)),
+      }],
     });
     if (error) return apiError("Registration could not be completed. Please try again later.", 503);
     const result = data as { status?: string; registration_number?: string } | null;
     if (result?.status !== "created" || !result.registration_number) {
       const status = result?.status ?? "unavailable";
-      return apiError(registrationMessages[status] ?? registrationMessages.unavailable, status === "full" ? 409 : status === "duplicate" ? 409 : 400);
+      return apiError(registrationMessages[status] ?? registrationMessages.unavailable, ["full", "duplicate", "mobile_limit"].includes(status) ? 409 : 400);
     }
     return NextResponse.json({
       registration_number: result.registration_number,

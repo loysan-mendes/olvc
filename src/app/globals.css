@@ -49,12 +49,6 @@ a { color: inherit; text-decoration: none; }
 
 .register-recovery { margin: 0 0 20px; color: #526172; font-size: .85rem; }
 .registration-mobile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; color: var(--navy); }
-.family-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
-.family-fields > .field-hint { margin: 0 0 12px; color: #526172; }
-.family-member { margin-bottom: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: #fffefa; }
-.family-member > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; color: var(--navy); font-size: .85rem; }
-.family-member .field-label:not(:first-child) { margin-top: 12px; }
-.family-member .text-link { padding: 4px 0; border: 0; background: transparent; cursor: pointer; }
 .pass-recovery, .pass-picker { display: grid; width: min(100%, 480px); gap: 12px; margin: 0 auto 20px; }
 .pass-recovery { padding: clamp(14px, 4vw, 22px); }
 .ticket-wrap + .pass-recovery { margin-top: 24px; }
@@ -62,6 +56,7 @@ a { color: inherit; text-decoration: none; }
 .pass-recovery h2 { color: var(--navy); font-size: 1rem; }
 .pass-recovery p { color: #526172; font-size: .85rem; line-height: 1.55; }
 .pass-recovery .btn { justify-self: start; }
+.pass-close { justify-self: start; border: 0; padding: 0; background: transparent; cursor: pointer; }
 .pass-recovery .field-hint { margin: 0; color: var(--navy); }
 .pass-recovery .field-hint:empty { display: none; }
 .pass-picker { gap: 0; }
@@ -88,6 +83,7 @@ a { color: inherit; text-decoration: none; }
 .hero h1 em { display: block; color: #886634; font-weight: 400; }
 .hero-guest { margin: 18px 0 0; color: #526172; font-size: .97rem; line-height: 1.55; }
 .hero-guest strong { color: var(--navy); }
+.hero-guest > span { display: block; margin-top: 4px; font-size: .87rem; line-height: 1.45; }
 .hero-facts { display: grid; gap: 14px; margin: 24px 0 0; padding: 18px 0; border-block: 1px solid #e0d9cc; }
 .hero-fact { position: relative; padding-left: 32px; }
 .hero-fact dt { color: #6b5b43; font-size: .65rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
@@ -104,7 +100,13 @@ a { color: inherit; text-decoration: none; }
 .text-link svg { color: var(--gold); }
 .poster-section { padding-block: clamp(48px, 7vw, 90px); background: #f6f4ee; }
 .poster-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); align-items: center; gap: clamp(24px, 7vw, 100px); }
-.poster-copy h2, .intro-heading h2, .faq-grid h2 { margin: 0; color: var(--navy); font-size: clamp(2.2rem, 4vw, 3.5rem); font-weight: 400; letter-spacing: -.035em; line-height: 1.1; }
+.guidelines-section { padding-block: clamp(36px, 5vw, 68px); background: var(--paper); }
+.guidelines-section .eyebrow { margin: 0 0 10px; color: #886634; line-height: 1.6; }
+.guidelines-section ol { margin: 28px 0 0; padding: 0; columns: 2 24rem; column-gap: clamp(32px, 6vw, 80px); color: #445366; font-size: .96rem; line-height: 1.6; }
+.guidelines-section li { margin-left: 1.6rem; padding: 0 0 1rem .45rem; break-inside: avoid; }
+.guidelines-section ol, .registration-rules ol, .ticket-rules ol { list-style: decimal; }
+.guidelines-section li::marker, .registration-rules li::marker, .ticket-rules li::marker { color: #886634; font-weight: 700; }
+.guidelines-section h2, .poster-copy h2, .intro-heading h2, .faq-grid h2 { margin: 0; color: var(--navy); font-size: clamp(2.2rem, 4vw, 3.5rem); font-weight: 400; letter-spacing: -.035em; line-height: 1.1; }
 .programme-list { display: grid; gap: 10px; margin: 20px 0 0; padding-left: 20px; color: #526172; list-style: disc; line-height: 1.55; }
 .programme-list li::marker { color: #886634; }
 .poster-image-link { display: block; width: min(100%, 360px); justify-self: center; overflow: hidden; border: 1px solid #dcd5c9; background: var(--paper); box-shadow: 0 18px 40px rgb(38 46 58 / 12%); }

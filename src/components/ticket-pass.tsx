@@ -62,24 +62,16 @@ export function TicketPass({ data }: { data: TicketData }) {
       doc.addPage("a5", "portrait");
       doc.setFillColor(248, 246, 241); doc.rect(0, 0, width, 210, "F");
       doc.setDrawColor(185, 146, 86); doc.setLineWidth(.45); doc.rect(8, 8, width - 16, 194);
-      doc.setTextColor(23, 42, 67); doc.setFont("times", "bold"); doc.setFontSize(18); doc.text("Event rules & guidance", 15, 25);
+      doc.setTextColor(23, 42, 67); doc.setFont("times", "bold"); doc.setFontSize(18); doc.text("Guidelines for attendees", 15, 25);
       doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(105, 116, 131);
       doc.text(`${data.registration.full_name} · ${data.registration.registration_number}`, 15, 33);
       doc.text(`Rules version ${data.registration.accepted_rules_version ?? "—"}`, 15, 39);
       let y = 51;
       for (const [index, rule] of rules.entries()) {
         const lines = doc.splitTextToSize(`${index + 1}. ${rule}`, width - 34) as string[];
-        if (y + lines.length * 5 + 4 > 192) { doc.addPage("a5", "portrait"); doc.setFillColor(248, 246, 241); doc.rect(0, 0, width, 210, "F"); doc.setDrawColor(185, 146, 86); doc.rect(8, 8, width - 16, 194); y = 22; }
-        doc.setTextColor(32, 43, 58); doc.setFontSize(9); doc.text(lines, 15, y); y += lines.length * 5 + 5;
+        if (y + lines.length * 4.5 + 3 > 192) { doc.addPage("a5", "portrait"); doc.setFillColor(248, 246, 241); doc.rect(0, 0, width, 210, "F"); doc.setDrawColor(185, 146, 86); doc.rect(8, 8, width - 16, 194); y = 22; }
+        doc.setTextColor(32, 43, 58); doc.setFontSize(9); doc.text(lines, 15, y); y += lines.length * 4.5 + 3;
       }
-      const footerLines = doc.splitTextToSize("Bring drinking water and follow volunteer instructions. Maintain discipline and cleanliness.", width - 30) as string[];
-      if (y + 5 + footerLines.length * 4.5 > 194) {
-        doc.addPage("a5", "portrait");
-        doc.setFillColor(248, 246, 241); doc.rect(0, 0, width, 210, "F");
-        doc.setDrawColor(185, 146, 86); doc.rect(8, 8, width - 16, 194);
-        y = 22;
-      }
-      doc.setFontSize(8); doc.setTextColor(105, 116, 131); doc.text(footerLines, 15, y + 4);
       doc.save(`${data.registration.registration_number}-pass.pdf`);
     } finally { setDownloading(false); }
   }
@@ -100,7 +92,7 @@ export function TicketPass({ data }: { data: TicketData }) {
         {event.venue && <p className="ticket-venue">{event.venue}</p>}
         <div className="ticket-instruction">Please show this QR code at the entrance. Keep your pass private and do not share it.</div>
       </div>
-      {(data.registration.accepted_rules?.length ?? 0) > 0 && <div className="ticket-rules"><h2 className="serif">Event rules</h2><ol>{data.registration.accepted_rules?.map((rule, index) => <li key={index}>{rule.text}</li>)}</ol></div>}
+      {(data.registration.accepted_rules?.length ?? 0) > 0 && <div className="ticket-rules"><h2 className="serif">Guidelines for attendees</h2><Link href="/#guidelines" className="text-link">Check for updates</Link><ol>{data.registration.accepted_rules?.map((rule, index) => <li key={index}>{rule.text}</li>)}</ol></div>}
       <button className="btn btn-primary ticket-download" onClick={downloadPdf} disabled={!qr || downloading}>{downloading ? <><LoaderCircle size={16} className="spin" /> Preparing your pass…</> : <><Download size={16} /> Download PDF pass</>}</button>
     </div>
   );

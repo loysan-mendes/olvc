@@ -46,7 +46,7 @@ const manualSchema = z.object({
   full_name: z.string().trim().min(2).max(120), mobile_number: z.string().trim().min(7).max(30),
   age: z.union([z.coerce.number().int().min(1).max(120), z.literal(""), z.undefined()]).optional(),
   parish_id: z.string().uuid(), event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(3),
-  assistance_required: z.string().trim().max(2000).optional(), duplicate_exception_reason: z.string().trim().max(500).optional(),
+  assistance_required: z.string().trim().max(2000).optional(),
   rules_version: z.coerce.number().int().positive().optional(),
   rules_accepted: z.literal(true),
 });
@@ -114,13 +114,13 @@ export async function POST(request: NextRequest) {
       p_age: optional.age && manual.data.age !== "" && manual.data.age !== undefined && Number.isInteger(Number(manual.data.age)) ? Number(manual.data.age) : null,
       p_qr_token_hash: hashQrToken(token), p_admin_actor: profile.id, p_parish_id: parish.id,
       p_event_days: manual.data.event_days, p_assistance: manual.data.assistance_required || null,
-      p_rules_version: event.rules_version, p_duplicate_exception_reason: manual.data.duplicate_exception_reason || null,
+      p_rules_version: event.rules_version,
     });
     if (registerError) return apiError("Manual registration could not be completed.", 503);
     const result = data as { status?: string; id?: string; registration_number?: string };
     if (result.status !== "created" || !result.id || !result.registration_number) {
-      const messages: Record<string, string> = { duplicate: "This mobile number is already registered. Provide a reason to request a controlled duplicate exception.", full: "All active registration places have been filled.", closed: "Configure the event dates before adding registrations.", invalid: "Choose an active parish, current rules and valid event days.", unauthorized: "This account cannot add this registration." };
-      return apiError(messages[result.status ?? ""] || "Manual registration could not be completed.", result.status === "duplicate" ? 409 : 422);
+      const messages: Record<string, string> = { mobile_limit: "This mobile number already has two active registrations.", duplicate: "This registration already exists.", full: "All active registration places have been filled.", closed: "Configure the event dates before adding registrations.", invalid: "Choose an active parish, current rules and valid event days.", unauthorized: "This account cannot add this registration." };
+      return apiError(messages[result.status ?? ""] || "Manual registration could not be completed.", result.status === "duplicate" || result.status === "mobile_limit" ? 409 : 422);
     }
     await writeAudit(supabase, profile.id, "manual_register", "registration", result.id, { registration_number: result.registration_number, parish_id: parish.id });
     return NextResponse.json({ registration_number: result.registration_number, full_name: manual.data.full_name, token }, { status: 201, headers: { "Cache-Control": "no-store" } });

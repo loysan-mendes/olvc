@@ -13,7 +13,9 @@ export async function POST(request: NextRequest) {
   const { error: authError } = await requireApiRole(["admin", "volunteer"]);
   if (authError) return authError;
   const body = await request.json().catch(() => null);
-  const parsed = z.object({ qr: z.string().min(1).max(160), station: z.string().max(120).optional() }).safeParse(body);
+  const parsed = z.object({
+    qr: z.string().min(1).max(160), station: z.string().max(120).optional(), scan_request_id: z.string().uuid().optional(),
+  }).safeParse(body);
   if (!parsed.success) return apiError("QR code could not be read.", 422);
   const token = parseQrPayload(parsed.data.qr);
   if (!token) return NextResponse.json({ status: "invalid" }, { headers: { "Cache-Control": "no-store" } });
@@ -22,6 +24,7 @@ export async function POST(request: NextRequest) {
     const { data, error } = await supabase.rpc("check_in_attendee", {
       p_qr_token_hash: hashQrToken(token),
       p_scanner_station: parsed.data.station?.trim() || null,
+      ...(parsed.data.scan_request_id ? { p_scan_request_id: parsed.data.scan_request_id } : {}),
     });
     if (error) return apiError("Entry could not be verified. Check your connection and try again.", 503);
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });

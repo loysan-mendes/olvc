@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { createQrToken, hashQrToken, parseQrPayload, qrPayload } from "../src/lib/security/qr";
@@ -5,7 +6,7 @@ import { getClientAddress, requireSameOrigin } from "../src/lib/security/request
 import { normalizeMobileNumber } from "../src/lib/validation/mobile";
 import { registrationSchema } from "../src/lib/validation/registration";
 import { formatEventDates } from "../src/lib/format";
-import { conventionTimes } from "../src/lib/convention";
+import { conventionTimes, defaultConventionGuidelines } from "../src/lib/convention";
 
 describe("mobile number normalization", () => {
   it("normalizes a valid Indian mobile to E.164", () => {
@@ -51,17 +52,22 @@ describe("registration validation and event dates", () => {
     expect(registrationSchema.safeParse({ full_name: "A", mobile_number: "+919876543210" }).success).toBe(false);
     expect(registrationSchema.safeParse({ full_name: "A Person", mobile_number: "+919876543210", age: 140 }).success).toBe(false);
   });
-  it("allows family names with one 10-digit contact and rejects oversized mobile input", () => {
+  it("accepts one attendee and rejects group submissions or oversized mobile input", () => {
     const booking = {
       full_name: "A Person", mobile_number: "9876543210", parish_id: "00000000-0000-4000-8000-000000000001",
-      event_days: ["2027-01-22"], rules_version: 1, rules_accepted: true, family_members: [{ full_name: "Child Name" }],
+      event_days: ["2027-01-22"], rules_version: 1, rules_accepted: true,
     };
     expect(registrationSchema.safeParse(booking).success).toBe(true);
     expect(registrationSchema.safeParse({ ...booking, mobile_number: "09876543210" }).success).toBe(false);
-    expect(registrationSchema.safeParse({ ...booking, family_members: [{ full_name: " " }] }).success).toBe(false);
-    expect(registrationSchema.safeParse({ ...booking, family_members: Array(3).fill({ full_name: "A Relative" }) }).success).toBe(true);
-    expect(registrationSchema.safeParse({ ...booking, family_members: Array(4).fill({ full_name: "A Relative" }) }).success).toBe(false);
+    expect(registrationSchema.safeParse({ ...booking, family_members: [] }).success).toBe(true);
+    expect(registrationSchema.safeParse({ ...booking, family_members: [{ full_name: "A Relative" }] }).success).toBe(false);
     expect(registrationSchema.parse({ ...booking, assistance_required: "Old form submission" })).not.toHaveProperty("assistance_required");
+  });
+  it("keeps the offline homepage aligned with the ten published convention guidelines", () => {
+    const migration = readFileSync("supabase/migrations/20261214060239_attendee_guidelines.sql", "utf8");
+    const guidelines = [...migration.matchAll(/^    '(.+)'[,]?\r?$/gm)].map((match) => match[1]);
+    expect(guidelines).toHaveLength(10);
+    expect(defaultConventionGuidelines).toEqual(guidelines);
   });
   it("uses the published convention times for the three January dates", () => {
     expect(conventionTimes).toEqual({

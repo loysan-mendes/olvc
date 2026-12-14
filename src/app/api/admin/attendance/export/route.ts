@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { readAllRows } from "@/lib/supabase/pagination";
 import { apiError } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
 
@@ -20,9 +21,12 @@ export async function GET(request: NextRequest) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return apiError("Choose a valid event date.", 422);
   try {
     const supabase = createSupabaseServiceClient();
-    const { data, error: dbError } = await supabase.from("check_ins").select("event_date, checked_in_at, scanner_station, registration:registrations(registration_number, full_name, mobile_number, parish_name), volunteer:profiles(full_name)").eq("event_date", date).order("checked_in_at", { ascending: true }).limit(5000);
-    if (dbError) return apiError("Export could not be prepared.", 503);
-    const rows = (data ?? []).map((row) => {
+    const query = supabase.from("check_ins")
+      .select("id, event_date, checked_in_at, scanner_station, registration:registrations(registration_number, full_name, mobile_number, parish_name), volunteer:profiles(full_name)", { count: "exact" })
+      .eq("event_date", date).lte("checked_in_at", new Date().toISOString())
+      .order("checked_in_at", { ascending: true }).order("id");
+    const data = await readAllRows((from, to) => query.range(from, to));
+    const rows = data.map((row) => {
       const registration = Array.isArray(row.registration) ? row.registration[0] : row.registration;
       const volunteer = Array.isArray(row.volunteer) ? row.volunteer[0] : row.volunteer;
       return [row.event_date, row.checked_in_at, registration?.registration_number, registration?.full_name, registration?.mobile_number, registration?.parish_name, volunteer?.full_name, row.scanner_station].map(csvCell).join(",");

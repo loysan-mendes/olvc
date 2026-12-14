@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { readAllRows } from "@/lib/supabase/pagination";
 import { apiError } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
 
@@ -12,13 +13,12 @@ export async function GET() {
   if (!hasServiceConfig()) return apiError("Parish statistics are unavailable.", 503);
   try {
     const supabase = createSupabaseServiceClient();
-    const [{ data: parish }, { data: rows, error: rowsError }] = await Promise.all([
-      supabase.from("parishes").select("id, parish_code, parish_name, active").eq("id", profile.parish_id).eq("active", true).maybeSingle(),
-      supabase.from("registrations").select("id, status, registration_days(event_date), check_ins(event_date)").eq("parish_id", profile.parish_id),
-    ]);
+    const { data: parish } = await supabase.from("parishes").select("id, parish_code, parish_name, active").eq("id", profile.parish_id).eq("active", true).maybeSingle();
     if (!parish) return apiError("This parish is inactive. Contact the event administrator.", 403);
-    if (rowsError) return apiError("Parish statistics could not be loaded.", 503);
-    const registrations = rows ?? [];
+    const query = supabase.from("registrations")
+      .select("id, status, registration_days(event_date), check_ins(event_date)", { count: "exact" })
+      .eq("parish_id", profile.parish_id).lte("registered_at", new Date().toISOString()).order("id");
+    const registrations = await readAllRows((from, to) => query.range(from, to));
     const confirmed = registrations.filter((row) => row.status === "confirmed");
     const cancelled = registrations.filter((row) => row.status === "cancelled");
     const selectedByDay = new Map<string, number>();
