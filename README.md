@@ -7,7 +7,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 - Public event site and registration form with mobile normalization, honeypot protection, required Cloudflare Turnstile, and database-backed rate limiting.
 - Each submission registers one person with a separate QR pass and recovery link. A mobile number can have up to two confirmed attendees across online and staff registrations. Cancelling frees a place. Existing family passes remain valid and count towards the limit.
 - Random 256-bit QR tokens. Only a SHA-256 token hash is stored in PostgreSQL; attendee data is never embedded in the QR payload.
-- Digital ticket page with a downloadable PDF for each attendee. The booking’s private recovery link or code reopens its active passes on any device.
+- Digital ticket page with a downloadable PDF for each attendee. Attendees can reopen active passes on any device using their private link.
 - Guests can opt in to saving multiple bookings on a personal device. Opening or removing a saved booking is a separate action on the pass recovery page.
 - Supabase Auth staff login with HTTP-only, same-site cookies and admin/volunteer roles.
 - Camera scanner for phones and laptops. The server verifies every QR; it never approves a scan while offline.
@@ -16,7 +16,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 - Admin dashboard, registration search and management, manual registration, CSV exports, attendance reports, duplicate-scan history, shared volunteer account setup, and event settings.
 - Row-level security, least-privilege grants, rate limits, and audit records for administrative changes.
 - Parish management with generated `OLVC-PAR-NNN` codes, one coordinator assignment per parish, parish-scoped coordinator pages, registration assistance and parish attendance reports.
-- Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. Each person can choose their own parish and days.
+- Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. The [Other parish migration](supabase/migrations/20261214104917_other_parish.sql) adds a shared **Other** option for unlisted parishes. Passes and exports show the name entered for each attendee. Staff can filter these registrations together under **Other**.
 - Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification is paused. Attendees can request a pass by email when Brevo is configured.
 - Cancellation records with a reason and administrator audit entry. Cancellation revokes the pass and releases the active capacity slot; a later registration receives a new ID and QR token.
 
@@ -26,7 +26,7 @@ Apply [the pass email migration](supabase/migrations/20261214071253_optional_pas
 
 The public form requests email only when configured. After registration the server sends the pass and recovery link in the background. Registration and browser downloads are independent of the provider. The admin registrations screen shows whether Brevo accepted the request, which does not confirm inbox delivery. Check Brevo’s transactional logs for bounces. **Resend pass** uses the original address and QR. Delivery is limited to six requests per address per hour.
 
-Only opted-in registrations have a delivery record. The server encrypts the address and recovery code together using a key derived from the Supabase service role key. Rotating that key makes old delivery records unreadable. Revoking, replacing or cancelling a pass deletes its delivery record. Existing recovery links continue to work until the pass is replaced or disabled.
+Only opted-in registrations have a delivery record. The server encrypts the address and private link token together using a key derived from the Supabase service role key. Rotating that key makes old delivery records unreadable. Revoking, replacing or cancelling a pass deletes its delivery record. Existing recovery links continue to work until the pass is replaced or disabled.
 
 ## Requirements
 

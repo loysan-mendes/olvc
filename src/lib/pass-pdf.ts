@@ -25,7 +25,12 @@ export async function createPassPdf(data: TicketData, qr: string) {
   doc.text(data.registration.full_name, width / 2, 65, { align: "center", maxWidth: width - 30 });
   doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(105, 116, 131);
   doc.text(`Registration ID  ${data.registration.registration_number}`, width / 2, 72, { align: "center" });
-  doc.text(`Parish  ${data.registration.parish_name || "—"}`, width / 2, 78, { align: "center" });
+  const parish = `Parish  ${data.registration.parish_name || "—"}`;
+  const parishWidth = width - 30;
+  if (doc.getTextWidth(parish) > parishWidth) {
+    doc.setFontSize(Math.min(8, 9 * parishWidth * 1.8 / doc.getTextWidth(parish)));
+  }
+  doc.text(parish, width / 2, 77, { align: "center", maxWidth: parishWidth });
   doc.addImage(qr, "PNG", (width - 58) / 2, 83, 58, 58);
   doc.setTextColor(33, 128, 94); doc.setFont("helvetica", "bold"); doc.setFontSize(9);
   doc.text(`REGISTRATION ${data.registration.status.toUpperCase()}`, width / 2, 147, { align: "center" });

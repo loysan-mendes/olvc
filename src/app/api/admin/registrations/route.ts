@@ -7,6 +7,8 @@ import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { deliverPassEmail } from "@/lib/pass-email";
 import { hasPassEmailConfig, hasServiceConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
+import { registrationParishName } from "@/lib/parish";
+import { parishSelectionSchema } from "@/lib/validation/registration";
 import { normalizeMobileNumber } from "@/lib/validation/mobile";
 
 export const dynamic = "force-dynamic";
@@ -50,10 +52,10 @@ const actionSchema = z.object({
   action: z.enum(["cancel", "revoke_qr", "reissue_qr", "resend_pass"]), id: z.string().uuid(),
   reason: z.string().trim().max(500).optional(), confirm_checked_in: z.boolean().optional(),
 });
-const manualSchema = z.object({
+const manualSchema = parishSelectionSchema.safeExtend({
   full_name: z.string().trim().min(2).max(120), mobile_number: z.string().trim().min(7).max(30),
   age: z.union([z.coerce.number().int().min(1).max(120), z.literal(""), z.undefined()]).optional(),
-  parish_id: z.string().uuid(), event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(3),
+  event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(3),
   assistance_required: z.string().trim().max(2000).optional(),
   rules_version: z.coerce.number().int().positive().optional(),
   rules_accepted: z.literal(true),
@@ -108,7 +110,10 @@ export async function POST(request: NextRequest) {
   }
 
   const manual = manualSchema.safeParse(body);
-  if (!manual.success) return NextResponse.json({ error: "Check the attendee details.", fields: manual.error.flatten().fieldErrors }, { status: 422 });
+  if (!manual.success) {
+    const fields = manual.error.flatten().fieldErrors;
+    return NextResponse.json({ error: fields.parish_name?.[0] ?? "Check the attendee details.", fields }, { status: 422 });
+  }
   const mobile = normalizeMobileNumber(manual.data.mobile_number);
   if (!mobile) return apiError("Enter a valid mobile number with country code.", 422);
   const token = createQrToken();
@@ -125,7 +130,7 @@ export async function POST(request: NextRequest) {
     const optional = event.optional_fields as { age?: boolean };
     const { data, error: registerError } = await supabase.rpc("register_attendee", {
       p_full_name: manual.data.full_name, p_mobile_number: mobile,
-      p_email: null, p_parish_name: parish.parish_name,
+      p_email: null, p_parish_name: registrationParishName(parish, manual.data.parish_name),
       p_age: optional.age && manual.data.age !== "" && manual.data.age !== undefined && Number.isInteger(Number(manual.data.age)) ? Number(manual.data.age) : null,
       p_qr_token_hash: hashQrToken(token), p_admin_actor: profile.id, p_parish_id: parish.id,
       p_event_days: manual.data.event_days, p_assistance: manual.data.assistance_required || null,

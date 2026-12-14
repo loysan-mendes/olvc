@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import QRCode from "qrcode";
@@ -11,7 +11,7 @@ import { qrPayload } from "@/lib/security/qr";
 
 export type { TicketData } from "@/lib/pass-pdf";
 
-export function TicketPass({ data }: { data: TicketData }) {
+export function TicketPass({ data, children }: { data: TicketData; children?: ReactNode }) {
   const [qr, setQr] = useState("");
   const [qrError, setQrError] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -51,8 +51,9 @@ export function TicketPass({ data }: { data: TicketData }) {
         {event.venue && <p className="ticket-venue">{event.venue}</p>}
         <div className="ticket-instruction">Please show this QR code at the entrance. Keep your pass private and do not share it.</div>
       </div>
-      {(data.registration.accepted_rules?.length ?? 0) > 0 && <div className="ticket-rules"><h2 className="serif">Guidelines for attendees</h2><Link href="/#guidelines" className="text-link">Check for updates</Link><ol>{data.registration.accepted_rules?.map((rule, index) => <li key={index}>{rule.text}</li>)}</ol></div>}
       <button className="btn btn-primary ticket-download" onClick={downloadPdf} disabled={!qr || downloading}>{downloading ? <><LoaderCircle size={16} className="spin" /> Preparing your pass…</> : <><Download size={16} /> Download PDF pass</>}</button>
+      {children}
+      {(data.registration.accepted_rules?.length ?? 0) > 0 && <div className="ticket-rules"><h2 className="serif">Guidelines for attendees</h2><Link href="/#guidelines" className="text-link">Check for updates</Link><ol>{data.registration.accepted_rules?.map((rule, index) => <li key={index}>{rule.text}</li>)}</ol></div>}
     </div>
   );
 }

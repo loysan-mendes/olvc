@@ -1,3 +1,4 @@
+import { OTHER_PARISH_ID } from "@/lib/parish";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { hasServiceConfig, hasSupabaseConfig, hasTurnstileConfig, publicSupabaseKey, requiredEnv } from "@/lib/env";
 import { createClient } from "@supabase/supabase-js";
@@ -82,7 +83,7 @@ export async function readPublicEvent(): Promise<EventSettings | null> {
     ...event,
     registration_open: event.registration_open && hasTurnstileConfig(),
     event_days: dates,
-    parishes: parishes.data,
+    parishes: parishes.data.sort((a, b) => Number(a.id === OTHER_PARISH_ID) - Number(b.id === OTHER_PARISH_ID)),
     event_rules: ruleRows.map((rule) => rule.text ?? "").filter(Boolean),
   };
 }

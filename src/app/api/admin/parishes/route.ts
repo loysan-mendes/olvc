@@ -4,6 +4,7 @@ import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
+import { OTHER_PARISH_ID } from "@/lib/parish";
 import { refreshPublicEventPages } from "@/lib/event";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +64,9 @@ async function saveParish(request: NextRequest) {
   if (!hasServiceConfig()) return apiError("Parish management is unavailable.", 503);
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the parish details.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
+  if (parsed.data.id?.toLowerCase() === OTHER_PARISH_ID || parsed.data.parish_name.toLowerCase() === "other") {
+    return apiError("Other is reserved for attendees who enter their own parish name.", 422);
+  }
   try {
     const supabase = createSupabaseServiceClient();
     const { data, error: saveError } = await supabase.rpc("admin_save_parish", {

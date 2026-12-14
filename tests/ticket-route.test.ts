@@ -31,7 +31,9 @@ describe("ticket retrieval", () => {
 
   it("returns 404 after a successful lookup finds no valid ticket", async () => {
     registrationLookup(null, null);
-    expect((await POST(ticketRequest())).status).toBe(404);
+    const response = await POST(ticketRequest());
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toContain("latest pass link");
   });
 
   it("lets a guest retry when accepted rules could not be loaded", async () => {

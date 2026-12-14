@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
       .select("id, full_name, registration_number, status, qr_revoked_at, registered_at, parish_name, accepted_rules_version, qr_token_hash, registration_days(event_date)")
       .in("qr_token_hash", hashes).eq("status", "confirmed").is("qr_revoked_at", null);
     if (lookupError) return apiError("Ticket details are temporarily unavailable.", 503);
-    if (!registrations?.length) return apiError("No active passes were found. Check your recovery code or contact the parish office.", 404);
+    if (!registrations?.length) return apiError("No active passes were found. Check your latest pass link or contact the parish office.", 404);
     const versions = [...new Set(registrations.flatMap(({ accepted_rules_version }) => accepted_rules_version ? [accepted_rules_version] : []))];
     const [event, acceptedRules] = await Promise.all([
       supabase.rpc("get_public_event_summary").maybeSingle(),

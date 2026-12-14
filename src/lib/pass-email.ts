@@ -50,7 +50,7 @@ async function sendToBrevo(ticket: TicketData, recipient: Recipient) {
     `Your registration for ${event?.event_name} is confirmed. Your QR pass and attendee guidelines are in the attached PDF.`,
     `Registration ID  ${registration.registration_number}`,
     [event?.venue || event?.church_name, ...dates].join("\n"),
-    "Show your pass on your phone or bring a printed copy. Keep your QR code and recovery link private.",
+    "Show your pass on your phone or bring a printed copy. Keep your QR code and pass link private.",
     `Open your pass again\n${origin.origin}/ticket#${recipient.code}`,
     "If you did not request this pass, please delete this message.",
     sender.name,

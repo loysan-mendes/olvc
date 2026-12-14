@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { createQrToken, hashQrToken, parseQrPayload, qrPayload } from "../src/lib/security/qr";
 import { getClientAddress, requireSameOrigin } from "../src/lib/security/request";
 import { normalizeMobileNumber } from "../src/lib/validation/mobile";
+import { OTHER_PARISH_ID, registrationParishName } from "../src/lib/parish";
 import { registrationSchema } from "../src/lib/validation/registration";
 import { formatEventDates } from "../src/lib/format";
 import { conventionTimes, defaultConventionGuidelines } from "../src/lib/convention";
@@ -73,6 +74,16 @@ describe("registration validation and event dates", () => {
     expect(conventionTimes).toEqual({
       "2027-01-22": "5:00–10:00 pm", "2027-01-23": "5:00–10:00 pm", "2027-01-24": "4:00–10:00 pm",
     });
+  });
+  it("requires a parish name for Other and keeps official names for listed parishes", () => {
+    const attendee = { full_name: "A Person", mobile_number: "9876543210", parish_id: OTHER_PARISH_ID, event_days: ["2027-01-22"], rules_version: 2, rules_accepted: true };
+    for (const parish_name of [undefined, "", "   ", " Other ", "A".repeat(121)]) {
+      const result = registrationSchema.safeParse({ ...attendee, parish_name });
+      expect(result.error?.flatten().fieldErrors.parish_name).toBeDefined();
+    }
+    const parsed = registrationSchema.parse({ ...attendee, parish_name: "  St. Anne’s, Mumbai  " });
+    expect(registrationParishName({ id: parsed.parish_id, parish_name: "Other" }, parsed.parish_name)).toBe("St. Anne’s, Mumbai");
+    expect(registrationParishName({ id: "00000000-0000-4000-8000-000000000001", parish_name: "Listed Parish" }, parsed.parish_name)).toBe("Listed Parish");
   });
   it("requires an active parish choice, at least one day and rules agreement", () => {
     const valid = { full_name: "A Person", mobile_number: "+919876543210", parish_id: "00000000-0000-4000-8000-000000000001", event_days: ["2026-11-22"], rules_version: 1, rules_accepted: true };

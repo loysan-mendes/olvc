@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
 import { LEGACY_BOOKING_KEY, RECOVERY_CODE_PATTERN, SAVED_BOOKINGS_KEY } from "@/lib/booking";
@@ -33,7 +33,7 @@ function readSavedCodes(): string[] {
 async function fetchPasses(credentials: Credentials | null, signal: AbortSignal): Promise<PassResult> {
   if (!credentials) return { passes: [] };
   if ("recovery_code" in credentials && !RECOVERY_CODE_PATTERN.test(credentials.recovery_code)) {
-    return { passes: [], error: "Enter the recovery code from your confirmation page." };
+    return { passes: [], error: "This pass link is incomplete. Open the full link from your confirmation email or saved copy." };
   }
   try {
     const response = await fetch("/api/ticket", {
@@ -53,9 +53,8 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
   const [result, setResult] = useState<PassResult | null>(null);
   const [attempt, setAttempt] = useState<{ credentials: Credentials | null } | null>(null);
   const [selected, setSelected] = useState(0);
-  const [copyStatus, setCopyStatus] = useState("");
   const [savedCodes, setSavedCodes] = useState<string[]>([]);
-  const [deviceStatus, setDeviceStatus] = useState("");
+  const [passNotice, setPassNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,28 +69,21 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
 
   function openBooking(code: string) {
     setSelected(0);
-    setCopyStatus("");
-    setDeviceStatus("");
+    setPassNotice("");
     setResult(null);
     setAttempt({ credentials: { recovery_code: code } });
   }
 
-  function submitRecovery(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    openBooking(String(new FormData(event.currentTarget).get("recovery-code") ?? "").trim());
-  }
-
   const passes = result?.passes ?? [];
   const pass = passes[selected];
-  const recoveryCode = result?.code;
-  const recoveryLink = recoveryCode ? `${window.location.origin}/ticket#${recoveryCode}` : "";
+  const linkToken = result?.code;
 
-  async function copyLink() {
+  async function copyLink(code: string) {
     try {
-      await navigator.clipboard.writeText(recoveryLink);
-      setCopyStatus("Recovery link copied.");
+      await navigator.clipboard.writeText(`${window.location.origin}/ticket#${code}`);
+      setPassNotice("Private pass link copied.");
     } catch {
-      setCopyStatus("Select the recovery code below to copy it.");
+      setPassNotice("Couldn’t copy the link. Download the PDF to keep a copy.");
     }
   }
 
@@ -105,9 +97,9 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
   function saveOnDevice(code: string) {
     try {
       storeCodes([...new Set([...readSavedCodes(), code])]);
-      setDeviceStatus("Booking saved on this device.");
+      setPassNotice("Booking saved on this device.");
     } catch {
-      setDeviceStatus("This browser could not save your booking. Copy the private recovery link instead.");
+      setPassNotice("This browser couldn’t save your pass. Download the PDF to keep a copy.");
     }
   }
 
@@ -116,7 +108,7 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
       window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     }
     setSelected(0);
-    setCopyStatus("");
+    setPassNotice("");
     setResult({ passes: [] });
     setAttempt({ credentials: null });
   }
@@ -124,10 +116,10 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
   function forgetDevice(code: string) {
     try {
       storeCodes(readSavedCodes().filter((saved) => saved !== code));
-      if (recoveryCode === code) closePasses();
-      setDeviceStatus("Saved booking removed from this device.");
+      if (linkToken === code) closePasses();
+      setPassNotice("Saved booking removed from this device.");
     } catch {
-      setDeviceStatus("This browser could not remove the saved booking.");
+      setPassNotice("This browser could not remove the saved booking.");
     }
   }
 
@@ -138,32 +130,29 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
       {confirmation && pass && <p>{passes.length > 1 ? "Choose each person to view or download their own QR pass." : "Show this QR pass at the entrance or download a copy to bring with you."}</p>}
     </div>
     {!result && <p className="passes-loading" role="status"><LoaderCircle size={20} className="spin" /> Loading passes…</p>}
-    {deviceStatus && <p className="field-hint" role="status">{deviceStatus}</p>}
+    {!pass && passNotice && <p className="field-hint" role="status">{passNotice}</p>}
     {result?.error && <div className="form-alert" role="alert">{result.error}</div>}
     {result?.retry && <button type="button" className="btn btn-outline" onClick={() => {
       setResult(null);
       setAttempt({ credentials: attempt ? attempt.credentials : initialCredentials(confirmation) });
     }}>Try again</button>}
     {pass && <>
-      {recoveryCode && <section className="pass-recovery card" aria-labelledby="save-recovery-link">
-        <h2 id="save-recovery-link">Save your private recovery link</h2>
-        <p>Use this link or code to reopen {passes.length > 1 ? "everyone’s passes" : "your pass"} on any device.</p>
-        <button type="button" className="btn btn-outline" onClick={() => void copyLink()}>Copy recovery link</button>
-        <div><label className="field-label" htmlFor="saved-recovery-code">Recovery code</label><input className="field" id="saved-recovery-code" readOnly value={recoveryCode} onFocus={(event) => event.target.select()} /></div>
-        <span className="field-hint" role="status">{copyStatus}</span>
-        <p>On a personal device, you can save this booking to open it later from Find my passes.</p>
-        {savedCodes.includes(recoveryCode)
-          ? <button type="button" className="btn btn-outline" onClick={() => forgetDevice(recoveryCode)}>Remove saved booking</button>
-          : <button type="button" className="btn btn-outline" onClick={() => saveOnDevice(recoveryCode)}>Save on this device</button>}
-        <button type="button" className="text-link pass-close" onClick={closePasses}>Close passes</button>
-      </section>}
       {passes.length > 1 && <div className="pass-picker">
         <label className="field-label" htmlFor="pass-attendee">Choose an attendee ({passes.length} passes)</label>
         <select className="field" id="pass-attendee" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>
           {passes.map(({ registration }, index) => <option key={registration.registration_number} value={index}>{registration.full_name} · {registration.registration_number}</option>)}
         </select>
       </div>}
-      <TicketPass key={pass.token} data={pass} />
+      <TicketPass key={pass.token} data={pass}>
+        {linkToken && <div className="pass-actions">
+          {savedCodes.includes(linkToken)
+            ? <button type="button" className="text-link" onClick={() => forgetDevice(linkToken)}>Remove saved booking</button>
+            : <button type="button" className="text-link" onClick={() => saveOnDevice(linkToken)}>Save on this device</button>}
+          <button type="button" className="text-link" onClick={() => void copyLink(linkToken)}>Copy private link</button>
+          <button type="button" className="text-link" onClick={closePasses}>Close passes</button>
+          <p role="status">{passNotice || "Only save passes on a personal device."}</p>
+        </div>}
+      </TicketPass>
     </>}
     {result && !pass && savedCodes.map((code, index) => (
       <section className="pass-recovery card" key={code} aria-label={`Saved booking ${index + 1}`}>
@@ -172,12 +161,12 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
         <button type="button" className="btn btn-outline" onClick={() => forgetDevice(code)}>Remove saved booking</button>
       </section>
     ))}
-    {result && (!confirmation || !pass) && <form className="pass-recovery card" onSubmit={submitRecovery}>
-      <div><label className="field-label" htmlFor="recovery-code">{pass ? "Open another booking with a recovery code" : "Enter your recovery code"}</label><input className="field" id="recovery-code" name="recovery-code" autoComplete="off" autoCapitalize="off" spellCheck={false} required /></div>
-      <button type="submit" className="btn btn-primary">Find passes</button>
-      <p>Lost the link or never received a code? Contact the parish office for help.</p>
-    </form>}
+    {result && !pass && !result.retry && <section className="pass-recovery card">
+      <h2>{savedCodes.length ? "Looking for another pass?" : "How to find your pass"}</h2>
+      <p>If you entered an email address, open the link or PDF in your confirmation email. Check your spam folder if you can’t find it.</p>
+      <p>You can also check your downloads for the PDF or open a private link you saved. If you still need help, contact the parish office.</p>
+    </section>}
     {confirmation && pass && <p className="success-recovery"><Link href="/register">Register another person</Link></p>}
-    {confirmation && result && <p className="success-recovery"><Link href="/ticket">Find my passes</Link></p>}
+    {confirmation && pass && <p className="success-recovery"><Link href="/ticket">Find my passes</Link></p>}
   </div>;
 }

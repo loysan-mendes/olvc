@@ -149,7 +149,7 @@ export default async function HomePage() {
         </section>
 
         <section className="faq-section" id="faq"><div className="container faq-grid"><div><h2 className="serif">Questions &amp; answers</h2></div>
-          <div className="faq-list"><details><summary>How do I reserve a place?<span aria-hidden="true">+</span></summary><p>Register each person separately. Up to two attendees can use the same mobile number. Each person chooses their own days and receives a separate QR pass and private recovery link.</p></details>
+          <div className="faq-list"><details><summary>How do I reserve a place?<span aria-hidden="true">+</span></summary><p>Register each person separately. Up to two attendees can use the same mobile number. Each person chooses their own days and receives a separate QR pass to download or print.</p></details>
             <details><summary>Do I need to register for each day?<span aria-hidden="true">+</span></summary><p>Register once and select the days you plan to attend. Your QR pass is valid on your selected days only.</p></details>
             <details><summary>What should I bring?<span aria-hidden="true">+</span></summary><p>Please bring your QR pass on your phone or as a printed copy, and check the <a className="text-link" href="#guidelines">attendee guidelines</a> before you travel.</p></details>
             <details><summary>Where can I ask for help?<span aria-hidden="true">+</span></summary><p>Please contact the parish office using the details in the footer.</p></details>

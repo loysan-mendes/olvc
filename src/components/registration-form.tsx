@@ -10,6 +10,7 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import { registrationSchema, type RegistrationData, type RegistrationInput } from "@/lib/validation/registration";
 import type { EventSettings } from "@/lib/event";
 import { registrationMobileDigits } from "@/lib/validation/mobile";
+import { OTHER_PARISH_ID, PARISH_NAME_LIMIT } from "@/lib/parish";
 import { conventionTimes } from "@/lib/convention";
 
 function dayLabel(value: string) {
@@ -28,6 +29,7 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
     defaultValues: { full_name: "", mobile_number: "", parish_id: "", age: "", event_days: [], rules_version: event.rules_version ?? 1, rules_accepted: false, website: "", turnstile_token: "" },
   });
   const mobileInput = register("mobile_number");
+  const parishId = useWatch({ control, name: "parish_id" });
   const selectedDays = useWatch({ control, name: "event_days" }) ?? [];
   const turnstileToken = useWatch({ control, name: "turnstile_token" }) ?? "";
 
@@ -60,7 +62,7 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
         if (turnstileSiteKey) { setValue("turnstile_token", ""); setCaptchaKey((key) => key + 1); }
         if (result.fields && typeof result.fields === "object") {
           for (const [field, messages] of Object.entries(result.fields as Record<string, string[]>)) {
-            if (["full_name", "mobile_number", "email", "parish_id", "age", "event_days", "rules_accepted"].includes(field)) {
+            if (["full_name", "mobile_number", "email", "parish_id", "parish_name", "age", "event_days", "rules_accepted"].includes(field)) {
               setError(field as keyof RegistrationInput, { message: messages?.[0] });
             }
           }
@@ -107,10 +109,24 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
       {emailEnabled && <div className="form-field">
         <label className="field-label" htmlFor="email">Email address <span className="optional-label">Optional</span></label>
         <input className="field" id="email" type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(errors.email)} aria-describedby="email-hint" {...register("email")} />
-        <small className="field-hint" id="email-hint">We’ll email your PDF pass and private recovery link here. Check the address carefully and save a copy after registering.</small>
+        <small className="field-hint" id="email-hint">We’ll email your PDF pass and a private link to reopen it. Check the address carefully and save a copy after registering.</small>
         {errors.email && <small className="field-error" role="alert">{errors.email.message}</small>}
       </div>}
-      <div className="form-field"><label className="field-label" htmlFor="parish_id">Parish <span>*</span></label><select id="parish_id" className="field" {...register("parish_id")}><option value="">Select your parish</option>{event.parishes?.map((parish) => <option key={parish.id} value={parish.id}>{parish.parish_name}</option>)}</select>{errors.parish_id && <small className="field-error">{errors.parish_id.message}</small>}{!event.parishes?.length && <small className="field-hint">Parish choices will appear after the parish office adds them.</small>}</div>
+      <div className="form-field">
+        <label className="field-label" htmlFor="parish_id">Parish <span>*</span></label>
+        <select id="parish_id" className="field" {...register("parish_id")}>
+          <option value="">Select your parish</option>
+          {event.parishes?.map((parish) => <option key={parish.id} value={parish.id}>{parish.parish_name}</option>)}
+        </select>
+        {errors.parish_id && <small className="field-error">{errors.parish_id.message}</small>}
+      </div>
+      {parishId === OTHER_PARISH_ID && <div className="form-field">
+        <label className="field-label" htmlFor="parish_name">Parish name <span>*</span></label>
+        <input id="parish_name" className="field" placeholder="Enter your parish name" required maxLength={PARISH_NAME_LIMIT}
+          aria-invalid={Boolean(errors.parish_name)} aria-describedby={errors.parish_name ? "parish-name-error" : undefined}
+          {...register("parish_name", { shouldUnregister: true })} />
+        {errors.parish_name && <small id="parish-name-error" className="field-error" role="alert">{errors.parish_name.message}</small>}
+      </div>}
       <fieldset className="form-field day-choice-field">
         <legend className="field-label">Event days and programme times <span>*</span></legend>
         <div className="day-choice-list">

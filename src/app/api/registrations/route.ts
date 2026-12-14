@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { normalizeMobileNumber, registrationMobileDigits } from "@/lib/validation/mobile";
 import { registrationSchema } from "@/lib/validation/registration";
+import { registrationParishName } from "@/lib/parish";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { deliverPassEmail } from "@/lib/pass-email";
 import { hasPassEmailConfig, hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
     const recoveryCode = parsed.data.recovery_code ?? createRecoveryCode();
     const { data, error } = await supabase.rpc("register_booking", {
       p_mobile_number: mobile,
-      p_parish_name: parish.parish_name,
+      p_parish_name: registrationParishName(parish, parsed.data.parish_name),
       p_parish_id: parsed.data.parish_id,
       p_event_days: parsed.data.event_days,
       p_rules_version: parsed.data.rules_version,
