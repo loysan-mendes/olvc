@@ -120,6 +120,30 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       expect(third.error).toBeNull();
       expect(third.data?.status).toBe("mobile_limit");
 
+      // A client may lose its response while the original transaction commits.
+      // Concurrent requests with the same key must resolve to one saved pass.
+      const hash = hashQrToken(createQrToken());
+      const retryInput = {
+        p_mobile_number: `+91987${nowDigits}`, p_mobile_key: hashQrToken(createQrToken()),
+        p_full_name: "Retry Guest", p_age: null, p_parish_id: temporaryParishIds[0],
+        p_parish_name: "Must not replace the directory name", p_event_days: ["2099-12-24", "2099-12-22"],
+        p_rules_version: 1, p_qr_token_hash: hash,
+      };
+      const retries = await Promise.all(Array.from({ length: 4 }, () => supabase.rpc("register_public_attendee", retryInput)));
+      const saved = new Set<string>();
+      for (const retry of retries) {
+        expect(retry.error).toBeNull();
+        expect(retry.data.status).toBe("created");
+        saved.add(retry.data.id);
+      }
+      createdIds.push(...saved);
+      expect(saved.size).toBe(1);
+      const lookup = await supabase.rpc("get_pass_details", { p_hashes: [hash] });
+      expect(lookup.error).toBeNull();
+      expect(lookup.data.registrations).toMatchObject([{
+        id: retries[0].data.id, parish_name: "Disposable Test Parish 1", event_days: ["2099-12-22", "2099-12-24"],
+      }]);
+
       const wrongParishMobile = `+1999${nowDigits}99`;
       const wrongParish = await register(wrongParishMobile, { actor: coordinatorId, parishId: temporaryParishIds[1] });
       expect(wrongParish.error).toBeNull(); expect((wrongParish.data as { status: string }).status).toBe("unauthorized");

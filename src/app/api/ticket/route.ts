@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import type { TicketData } from "@/lib/pass-pdf";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { hasServiceConfig } from "@/lib/env";
 import { BOOKING_RECOVERY_SLOTS, RECOVERY_CODE_PATTERN } from "@/lib/booking";
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
     const recovery = "recovery_code" in credentials;
     if (recovery) {
       const rate = await supabase.rpc("consume_rate_limit", {
-        p_key_hash: hashRateKey(`pass-recovery:${getClientAddress(request)}`), p_limit: 120, p_window_seconds: 60,
+        p_key_hash: hashRateKey(`pass-recovery:${getClientAddress(request)}`), p_limit: 1800, p_window_seconds: 60,
       });
       if (rate.error) return apiError("Ticket details are temporarily unavailable.", 503);
       if (rate.data !== true) return apiError("Too many attempts. Please wait a minute and try again.", 429);
@@ -35,31 +36,21 @@ export async function POST(request: NextRequest) {
       ? Array.from({ length: BOOKING_RECOVERY_SLOTS }, (_, index) => bookingQrToken(credentials.recovery_code, index))
       : [parseQrPayload(credentials.token) ?? credentials.token];
     const hashes = tokens.map(hashQrToken);
-    const { data: registrations, error: lookupError } = await supabase.from("registrations")
-      .select("id, full_name, registration_number, status, qr_revoked_at, registered_at, parish_name, accepted_rules_version, qr_token_hash, registration_days(event_date)")
-      .in("qr_token_hash", hashes).eq("status", "confirmed").is("qr_revoked_at", null);
-    if (lookupError) return apiError("Ticket details are temporarily unavailable.", 503);
-    if (!registrations?.length) return apiError("No active passes were found. Check your latest pass link or contact the parish office.", 404);
-    const versions = [...new Set(registrations.flatMap(({ accepted_rules_version }) => accepted_rules_version ? [accepted_rules_version] : []))];
-    const [event, acceptedRules] = await Promise.all([
-      supabase.rpc("get_public_event_summary").maybeSingle(),
-      versions.length ? supabase.from("event_rule_versions").select("version, rules").in("version", versions) : Promise.resolve({ data: [], error: null }),
-    ]);
-    if (event.error || !event.data || acceptedRules.error || acceptedRules.data?.length !== versions.length) return apiError("Ticket details are temporarily unavailable.", 503);
-    const rules = new Map(acceptedRules.data.map((row) => [row.version, row.rules]));
-    const byHash = new Map(registrations.map((row) => [row.qr_token_hash, row]));
+    const { data, error } = await supabase.rpc("get_pass_details", { p_hashes: hashes });
+    type PassRow = TicketData["registration"] & { qr_token_hash: string };
+    const details = data as { registrations: PassRow[]; event: TicketData["event"] } | null;
+    if (error || !details?.event || !Array.isArray(details.registrations) ||
+        details.registrations.some(row => row.accepted_rules_version && !Array.isArray(row.accepted_rules))) {
+      return apiError("Ticket details are temporarily unavailable.", 503);
+    }
+    const byHash = new Map(details.registrations.map(({ qr_token_hash, ...registration }) =>
+      [qr_token_hash, registration] as const));
     const passes = hashes.flatMap((hash, index) => {
-      const row = byHash.get(hash);
-      if (!row) return [];
-      return [{ token: tokens[index], registration: {
-        id: row.id, full_name: row.full_name, registration_number: row.registration_number,
-        status: row.status, qr_revoked_at: row.qr_revoked_at, registered_at: row.registered_at,
-        parish_name: row.parish_name, accepted_rules_version: row.accepted_rules_version,
-        event_days: row.registration_days.map((day) => day.event_date).sort(),
-        accepted_rules: rules.get(row.accepted_rules_version) ?? [],
-      } }];
+      const registration = byHash.get(hash);
+      return registration ? [{ token: tokens[index], registration }] : [];
     });
-    const payload = recovery ? { passes, event: event.data } : { registration: passes[0].registration, event: event.data };
+    if (!passes.length) return apiError("No active passes were found. Check your latest pass link or contact the parish office.", 404);
+    const payload = recovery ? { passes, event: details.event } : { registration: passes[0].registration, event: details.event };
     return NextResponse.json(payload, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return apiError("Ticket details are temporarily unavailable.", 503);

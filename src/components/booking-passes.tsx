@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
+import { postRegistrationJson } from "@/lib/registration-recovery";
 import { LEGACY_BOOKING_KEY, RECOVERY_CODE_PATTERN, SAVED_BOOKINGS_KEY } from "@/lib/booking";
 import { TicketPass, type TicketData } from "@/components/ticket-pass";
 
 type Credentials = { recovery_code: string } | { token: string };
-type PassResult = { passes: TicketData[]; code?: string; error?: string; retry?: boolean };
+type PassResult = { passes: TicketData[]; code?: string; error?: string; retry?: boolean; limited?: boolean };
 
 function initialCredentials(confirmation: boolean): Credentials | null {
   const fragment = window.location.hash.slice(1);
@@ -36,11 +37,8 @@ async function fetchPasses(credentials: Credentials | null, signal: AbortSignal)
     return { passes: [], error: "This pass link is incomplete. Open the full link from your confirmation email or saved copy." };
   }
   try {
-    const response = await fetch("/api/ticket", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(credentials), signal,
-    });
-    const data = await response.json();
-    if (!response.ok) return { passes: [], error: data.error || "Could not load your passes.", retry: response.status >= 429 };
+    const { response, data } = await postRegistrationJson("/api/ticket", credentials, signal, 15000);
+    if (!response.ok) return { passes: [], error: data.error || "Could not load your passes.", retry: response.status === 429 || response.status >= 500, limited: response.status === 429 };
     if ("token" in credentials) return { passes: [{ token: credentials.token, registration: data.registration, event: data.event }] };
     const passes = (data.passes as Omit<TicketData, "event">[]).map((pass) => ({ ...pass, event: data.event }));
     return { passes, code: credentials.recovery_code };
@@ -69,11 +67,19 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
       setAttempt({ credentials: code ? { recovery_code: code } : null });
     }
     window.addEventListener("hashchange", onHashChange);
-    void fetchPasses(credentials, controller.signal).then((next) => {
+    async function load() {
+      let next = await fetchPasses(credentials, controller.signal);
+      // During a rush the booking can succeed but its first pass lookup can time out.
+      if (confirmation && next.retry && !next.limited && !controller.signal.aborted) {
+        await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 500));
+        if (controller.signal.aborted) return;
+        next = await fetchPasses(credentials, controller.signal);
+      }
       if (controller.signal.aborted) return;
       setSavedCodes(readSavedCodes());
       setResult(next);
-    });
+    }
+    void load();
     return () => {
       window.removeEventListener("hashchange", onHashChange);
       controller.abort();

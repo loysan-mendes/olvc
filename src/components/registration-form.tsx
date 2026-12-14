@@ -11,6 +11,7 @@ import { registrationSchema, type RegistrationData, type RegistrationInput } fro
 import type { EventSettings } from "@/lib/event";
 import { registrationMobileDigits } from "@/lib/validation/mobile";
 import { OTHER_PARISH_ID, PARISH_NAME_LIMIT } from "@/lib/parish";
+import { postRegistrationJson, recoverRegistration } from "@/lib/registration-recovery";
 import { conventionTimes } from "@/lib/convention";
 
 function dayLabel(value: string) {
@@ -21,6 +22,9 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [retryCode, setRetryCode] = useState("");
+  const [checking, setChecking] = useState(false);
+  const activeSubmission = useRef<AbortController | null>(null);
+  useEffect(() => () => activeSubmission.current?.abort(), []);
   const [captchaKey, setCaptchaKey] = useState(0);
   const pendingBooking = useRef<{ details: string; code: string }>(null);
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -39,23 +43,29 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
   }, [event.rules_version, setValue]);
 
   async function submit(values: RegistrationData) {
+    if (activeSubmission.current) return;
     setServerError("");
     setRetryCode("");
     if (turnstileSiteKey && !values.turnstile_token) {
       setServerError("Please complete the anti-spam check before submitting.");
       return;
     }
+    const controller = new AbortController();
+    activeSubmission.current = controller;
     try {
       const details = JSON.stringify({ ...values, turnstile_token: undefined });
       if (pendingBooking.current?.details !== details) {
         const bytes = crypto.getRandomValues(new Uint8Array(32));
         pendingBooking.current = { details, code: Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("") };
       }
-      const response = await fetch("/api/registrations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, recovery_code: pendingBooking.current.code }) });
-      const result = await response.json();
+      const code = pendingBooking.current.code;
+      const { response, data: result } = await postRegistrationJson(
+        "/api/registrations", { ...values, recovery_code: code }, controller.signal, 25000,
+      );
+      if (controller.signal.aborted) return;
+      if (response.status >= 500 || response.status === 408) throw new Error("Registration status unknown");
       if (!response.ok) {
         setServerError(result.error || "Registration could not be completed.");
-        if (response.status >= 500) setRetryCode(pendingBooking.current.code);
         if (response.status === 409 && typeof result.error === "string" && result.error.toLowerCase().includes("rules")) {
           router.refresh();
         }
@@ -69,11 +79,26 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
         }
         return;
       }
-      router.push(`/registration-success#${result.recovery_code}`);
+      if (result.recovery_code !== code) throw new Error("Registration status unknown");
+      router.push(`/registration-success#${code}`);
     } catch {
-      setServerError("We could not reach the registration service. Please check your connection and try again.");
-      setRetryCode(pendingBooking.current?.code ?? "");
+      if (controller.signal.aborted) return;
+      const code = pendingBooking.current?.code;
+      if (code) {
+        setChecking(true);
+        const found = await recoverRegistration(code, controller.signal);
+        if (controller.signal.aborted) return;
+        if (found) {
+          router.push(`/registration-success#${code}`);
+          return;
+        }
+        setRetryCode(code);
+      }
+      setServerError("We couldn’t confirm your registration. Check for your pass or try again with the same details.");
       if (turnstileSiteKey) { setValue("turnstile_token", ""); setCaptchaKey((key) => key + 1); }
+    } finally {
+      activeSubmission.current = null;
+      setChecking(false);
     }
   }
 
@@ -143,7 +168,7 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
       {turnstileSiteKey && <div className="turnstile-wrap"><Turnstile key={captchaKey} siteKey={turnstileSiteKey} options={{ theme: "light", action: "olvc-registration" }} onSuccess={(token) => setValue("turnstile_token", token, { shouldValidate: true })} onExpire={() => setValue("turnstile_token", "")} onError={() => { setValue("turnstile_token", ""); setServerError("Please complete the anti-spam check again."); }} /></div>}
       {serverError && <div className="form-alert" role="alert">{serverError}</div>}
       {retryCode && <Link className="text-link" href={`/ticket#${retryCode}`}>Check whether your pass was created</Link>}
-      <button className="btn btn-primary submit-button" type="submit" disabled={isSubmitting || Boolean(turnstileSiteKey && !turnstileToken)}>{isSubmitting ? <><LoaderCircle size={17} className="spin" /> Securing your place…</> : <>Complete registration <ArrowRight size={17} /></>}</button>
+      <button className="btn btn-primary submit-button" type="submit" disabled={isSubmitting || Boolean(turnstileSiteKey && !turnstileToken)}>{isSubmitting ? <><LoaderCircle size={17} className="spin" /> {checking ? "Checking for your pass…" : "Securing your place…"}</> : <>Complete registration <ArrowRight size={17} /></>}</button>
       <p className="form-consent">By registering, you agree to the attendee guidelines and allow the parish to contact you about this event.</p>
     </form>
   );

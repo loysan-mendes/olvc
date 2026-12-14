@@ -1,7 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { normalizeMobileNumber, registrationMobileDigits } from "@/lib/validation/mobile";
 import { registrationSchema } from "@/lib/validation/registration";
-import { registrationParishName } from "@/lib/parish";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { deliverPassEmail } from "@/lib/pass-email";
 import { hasPassEmailConfig, hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
@@ -61,41 +60,33 @@ export async function POST(request: NextRequest) {
     // A whole parish may register over one Wi-Fi connection. Limit bursts at
     // the network level and repeated verified submissions per mobile number.
     const { data: allowed, error: rateError } = await supabase.rpc("consume_rate_limit", {
-      p_key_hash: hashRateKey(`registration-network:${getClientAddress(request)}`), p_limit: 240, p_window_seconds: 60,
+      p_key_hash: hashRateKey(`registration-network:${getClientAddress(request)}`), p_limit: 600, p_window_seconds: 60,
     });
     if (rateError) return apiError("Registration is temporarily unavailable. Please try again.", 503);
     if (allowed !== true) return apiError("Too many registration attempts. Please wait a little and try again.", 429);
     if (!await verifyTurnstile(parsed.data.turnstile_token, request)) return apiError("Please complete the anti-spam check and try again.", 422);
 
-    const [mobileLimit, { data: event, error: eventError }, { data: parish, error: parishError }] = await Promise.all([
-      supabase.rpc("consume_rate_limit", {
-        p_key_hash: hashRateKey(`registration-mobile:${mobile}`), p_limit: 8, p_window_seconds: 900,
-      }),
-      supabase.from("events").select("optional_fields, rules_version").eq("is_current", true).maybeSingle(),
-      supabase.from("parishes").select("id, parish_name").eq("id", parsed.data.parish_id).eq("active", true).maybeSingle(),
-    ]);
-    if (mobileLimit.error || eventError || parishError || !event) return apiError("Registration is temporarily unavailable. Please try again.", 503);
-    if (mobileLimit.data !== true) return apiError("Too many registration attempts for this mobile number. Please try again later.", 429);
-    const optional = event.optional_fields as { age?: boolean };
-    if (!parish) return apiError("Choose an active parish.", 422);
-    if (parsed.data.rules_version !== event.rules_version || parsed.data.rules_accepted !== true) return apiError("The event rules have changed. Review and accept the current rules before registering.", 409);
     const recoveryCode = parsed.data.recovery_code ?? createRecoveryCode();
-    const { data, error } = await supabase.rpc("register_booking", {
+    const token = bookingQrToken(recoveryCode, 0);
+    const { data, error } = await supabase.rpc("register_public_attendee", {
       p_mobile_number: mobile,
-      p_parish_name: registrationParishName(parish, parsed.data.parish_name),
+      p_mobile_key: hashRateKey(`registration-mobile:${mobile}`),
+      p_full_name: parsed.data.full_name,
+      p_age: typeof parsed.data.age === "number" ? parsed.data.age : null,
       p_parish_id: parsed.data.parish_id,
+      p_parish_name: parsed.data.parish_name ?? null,
       p_event_days: parsed.data.event_days,
       p_rules_version: parsed.data.rules_version,
-      p_attendees: [{
-        full_name: parsed.data.full_name,
-        age: optional.age && typeof parsed.data.age === "number" ? parsed.data.age : null,
-        qr_token_hash: hashQrToken(bookingQrToken(recoveryCode, 0)),
-      }],
+      p_qr_token_hash: hashQrToken(token),
     });
     if (error) return apiError("Registration could not be completed. Please try again later.", 503);
     const result = data as { status?: string; id?: string; registration_number?: string } | null;
     if (result?.status !== "created" || !result.registration_number) {
       const status = result?.status ?? "unavailable";
+      if (status === "rate_limit") return apiError("Too many registration attempts for this mobile number. Please try again later.", 429);
+      if (status === "inactive_parish") return apiError("Choose an active parish.", 422);
+      if (status === "rules_changed") return apiError("The event rules have changed. Review and accept the current rules before registering.", 409);
+      if (status === "unavailable") return apiError(registrationMessages.unavailable, 503);
       return apiError(registrationMessages[status] ?? registrationMessages.unavailable, ["full", "duplicate", "mobile_limit"].includes(status) ? 409 : 400);
     }
     const email = parsed.data.email;
@@ -108,7 +99,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       registration_number: result.registration_number,
       full_name: parsed.data.full_name,
-      token: bookingQrToken(recoveryCode, 0),
+      token,
       recovery_code: recoveryCode,
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch {
