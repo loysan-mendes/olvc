@@ -25,8 +25,8 @@ export function AdminShell({ children, name, role }: { children: React.ReactNode
   }
   const navItems = (
     <>
-      {role === "admin" && links.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={pathname === href ? "active" : ""} onClick={() => setMenuOpen(false)}><Icon size={17} />{label}</Link>)}
-      <Link href="/scanner" className={pathname === "/scanner" ? "active" : ""} onClick={() => setMenuOpen(false)}><DoorOpen size={17} />Entry scanner</Link>
+      {role === "admin" && links.map(({ href, label, icon: Icon }) => <Link key={href} href={href} prefetch className={pathname === href ? "active" : ""} onClick={() => setMenuOpen(false)}><Icon size={17} />{label}</Link>)}
+      <Link href="/scanner" prefetch className={pathname === "/scanner" ? "active" : ""} onClick={() => setMenuOpen(false)}><DoorOpen size={17} />Entry scanner</Link>
     </>
   );
   return <div className="admin-app"><aside className="admin-sidebar"><Link href="/" className="admin-logo"><span className="admin-logo-cross">✝</span><span><strong>OLVC</strong><small>EVENT PORTAL</small></span></Link>
