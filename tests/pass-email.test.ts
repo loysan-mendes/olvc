@@ -82,7 +82,7 @@ describe("optional Brevo pass delivery", () => {
       expect(payload.to).toEqual([{ email: recipient.email }]);
       expect(payload.replyTo.email).toBe("organizer@example.org");
       expect(payload.textContent).toContain("https://event.example.org/ticket#" + recipient.code);
-      expect(payload.textContent).toContain("5:00–10:00 pm");
+      expect(payload.textContent).toContain("4:00–10:00 pm");
       expect(payload.textContent).toContain("Test Hall");
       const pdf = Buffer.from(payload.attachment[0].content, "base64").toString("latin1");
       expect(pdf.startsWith("%PDF-")).toBe(true);

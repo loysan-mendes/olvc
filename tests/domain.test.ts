@@ -65,14 +65,14 @@ describe("registration validation and event dates", () => {
     expect(registrationSchema.parse({ ...booking, assistance_required: "Old form submission" })).not.toHaveProperty("assistance_required");
   });
   it("keeps the offline homepage aligned with the ten published convention guidelines", () => {
-    const migration = readFileSync("supabase/migrations/20261214060239_attendee_guidelines.sql", "utf8");
+    const migration = readFileSync("supabase/migrations/20261216000001_guidelines_and_schedule.sql", "utf8");
     const guidelines = [...migration.matchAll(/^    '(.+)'[,]?\r?$/gm)].map((match) => match[1]);
     expect(guidelines).toHaveLength(10);
     expect(defaultConventionGuidelines).toEqual(guidelines);
   });
   it("uses the published convention times for the three January dates", () => {
     expect(conventionTimes).toEqual({
-      "2027-01-22": "5:00–10:00 pm", "2027-01-23": "5:00–10:00 pm", "2027-01-24": "4:00–10:00 pm",
+      "2027-01-22": "4:00–10:00 pm", "2027-01-23": "4:00–10:00 pm", "2027-01-24": "4:00–10:00 pm",
     });
   });
   it("requires a parish name for Other and keeps official names for listed parishes", () => {
