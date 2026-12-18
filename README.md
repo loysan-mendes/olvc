@@ -19,7 +19,7 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 - Parish-based registrations with selected event dates, versioned event rules and recorded attendee agreement. The [Other parish migration](supabase/migrations/20261214104917_other_parish.sql) adds a shared **Other** option for unlisted parishes. Passes and exports show the name entered for each attendee. Staff can filter these registrations together under **Other**.
 - Apply the [concurrent registration migration](supabase/migrations/20261214121412_concurrent_registration.sql) before deploying the updated API. Confirmed registrations claim one free place in the same transaction. Cancellations and deletions release it. Capacity edits rebuild the available places under the event lock. Numbers come from a PostgreSQL sequence and may have gaps.
 - Shared networks allow 600 signup attempts and 1,800 private pass lookups per minute per IP. Each mobile number still allows eight verified attempts per 15 minutes and two confirmed registrations. After an uncertain response the form checks for a saved pass up to three times using its original private key. It never automatically resubmits a signup.
-- Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification is paused. Attendees can request a pass by email when Brevo is configured.
+- Public registration uses Cloudflare Turnstile, rate limits, and a 10-digit Indian contact mobile number. Phone verification is paused. All attendee registrations require an email address for QR pass delivery.
 - The [attendee and cancellation migration](supabase/migrations/20261214112734_attendee_duplicates_and_cancellation_count.sql) limits confirmed registrations to one per name and mobile number, ignoring case and extra whitespace. Two different names can still share a phone. Cancellation frees the name and returns the check-in count for staff review.
 - Cancellation records with a reason and administrator audit entry. Cancellation revokes the pass and releases the active capacity slot; a later registration receives a new ID and QR token.
 
@@ -29,13 +29,13 @@ Apply the [rescheduling migration](supabase/migrations/20261217124227_enable_eve
 
 After deployment, verify that the homepage and registration form show the same dates and times. If you change dates in **Admin → Event settings**, attendees keep their selected day numbers and QR tokens. Notify attendees separately to download updated passes. The first check-in locks dates.
 
-## Optional pass delivery with Brevo
+## Pass delivery with Brevo
 
-Apply [the pass email migration](supabase/migrations/20261214071253_optional_pass_email.sql) before enabling the feature. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME` on the server. Use a verified sender and a restricted key with transactional email access. Set `PASS_SITE_ORIGIN` if the public site differs from https://olvc.vercel.app. Leave Brevo credentials unset in test environments to disable the field and sending.
+Apply [the pass email migration](supabase/migrations/20261214071253_optional_pass_email.sql) before enabling the feature. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME` on the server. Use a verified sender and a restricted key with transactional email access. Set `PASS_SITE_ORIGIN` if the public site differs from https://olvc.vercel.app. Use a simulated mail transport in tests.
 
-The public form requests email only when configured. After registration the server sends the pass and recovery link in the background. Registration and browser downloads are independent of the provider. The admin registrations screen shows whether Brevo accepted the request, which does not confirm inbox delivery. Check Brevo’s transactional logs for bounces. **Resend pass** uses the original address and QR. Delivery is limited to six requests per address per hour.
+Public, admin and coordinator registrations require a valid email and configured Brevo credentials. After registration the server sends the pass and recovery link in the background. Attendees can download passes even if the email is delayed or fails. The admin registrations screen shows whether Brevo accepted the request, which does not confirm inbox delivery. Check Brevo’s transactional logs for bounces. **Resend pass** uses the original address and QR. Delivery is limited to six requests per address per hour.
 
-Only opted-in registrations have a delivery record. The server encrypts the address and private link token together using a key derived from the Supabase service role key. Rotating that key makes old delivery records unreadable. Revoking, replacing or cancelling a pass deletes its delivery record. Existing recovery links continue to work until the pass is replaced or disabled.
+The server encrypts the address and private link token together using a key derived from the Supabase service role key. Rotating that key makes old delivery records unreadable. Revoking, replacing or cancelling a pass deletes its delivery record. Existing recovery links continue to work until the pass is replaced or disabled.
 
 ## Requirements
 

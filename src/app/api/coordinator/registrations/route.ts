@@ -1,13 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { readAllRows } from "@/lib/supabase/pagination";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
-import { hasServiceConfig } from "@/lib/env";
+import { attendeeEmail } from "@/lib/validation/registration";
+import { deliverPassEmail } from "@/lib/pass-email";
+import { hasPassEmailConfig, hasServiceConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
 import { normalizeMobileNumber } from "@/lib/validation/mobile";
-import { createQrToken, hashQrToken } from "@/lib/security/qr";
+import { bookingQrToken, createRecoveryCode, hashQrToken } from "@/lib/security/qr";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +35,7 @@ export async function GET() {
 }
 
 const assistedSchema = z.object({
+  email: attendeeEmail,
   full_name: z.string().trim().min(2).max(120),
   mobile_number: z.string().trim().min(7).max(30),
   event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(3),
@@ -47,7 +50,8 @@ export async function POST(request: NextRequest) {
   if (error || !profile?.parish_id) return error ?? apiError("Coordinator access is not assigned to a parish.", 403);
   if (!hasServiceConfig()) return apiError("Parish registration is unavailable.", 503);
   const parsed = assistedSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Check the registration details.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten().fieldErrors.email?.[0] ?? "Check the registration details.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
+  if (!hasPassEmailConfig()) return apiError("Pass email delivery is unavailable. Please try again later.", 503);
   const mobile = normalizeMobileNumber(parsed.data.mobile_number);
   if (!mobile) return apiError("Enter a valid mobile number with country code.", 422);
   try {
@@ -58,7 +62,8 @@ export async function POST(request: NextRequest) {
     ]);
     if (!parish || !event) return apiError("Parish registration is unavailable.", 503);
     if (parsed.data.rules_version !== event.rules_version) return apiError("The event rules changed. Reload this form before registering.", 409);
-    const token = createQrToken();
+    const recoveryCode = createRecoveryCode();
+    const token = bookingQrToken(recoveryCode, 0);
     const { data, error: registerError } = await supabase.rpc("register_attendee", {
       p_full_name: parsed.data.full_name, p_mobile_number: mobile, p_email: null, p_parish_name: parish.parish_name,
       p_age: null, p_qr_token_hash: hashQrToken(token), p_admin_actor: profile.id, p_parish_id: parish.id,
@@ -72,6 +77,10 @@ export async function POST(request: NextRequest) {
       return apiError(messages[result.status ?? ""] || "Registration could not be completed.", result.status === "duplicate" || result.status === "mobile_limit" ? 409 : 422);
     }
     await writeAudit(supabase, profile.id, "coordinator_assisted_registration", "registration", result.id, { parish_id: parish.id });
+    const id = result.id;
+    after(async () => {
+      await deliverPassEmail(supabase, id, { email: parsed.data.email, code: recoveryCode });
+    });
     return NextResponse.json({ registration_number: result.registration_number, full_name: parsed.data.full_name, token }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch { return apiError("Registration could not be completed.", 503); }
 }

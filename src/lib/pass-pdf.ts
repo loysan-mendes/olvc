@@ -1,3 +1,4 @@
+import { conventionTime } from "@/lib/convention";
 import type { EventSettings } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 
@@ -20,7 +21,7 @@ export async function createPassPdf(data: TicketData, qr: string) {
   doc.setDrawColor(185, 146, 86); doc.line(24, 29, width - 24, 29);
   doc.setFont("times", "normal"); doc.setFontSize(20); doc.text(event.event_name || "Special Spiritual Gathering", width / 2, 42, { align: "center", maxWidth: width - 30 });
   doc.setTextColor(115, 124, 135); doc.setFont("helvetica", "normal"); doc.setFontSize(9);
-  doc.text(formatEventDates(event.start_date, event.end_date), width / 2, 51, { align: "center" });
+  doc.text(`${formatEventDates(event.start_date, event.end_date)} · ${conventionTime}`, width / 2, 51, { align: "center" });
   const name = data.registration.full_name.replace(/\s+/g, " ").trim();
   const textWidth = width - 30;
   // jsPDF font sizes and line heights are in points. The page uses millimetres.

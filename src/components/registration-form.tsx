@@ -18,7 +18,7 @@ function dayLabel(value: string) {
   return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`));
 }
 
-export function RegistrationForm({ event, emailEnabled }: { event: EventSettings; emailEnabled: boolean }) {
+export function RegistrationForm({ event }: { event: EventSettings }) {
   const router = useRouter();
   const [serverError, setServerError] = useState("");
   const [retryCode, setRetryCode] = useState("");
@@ -30,7 +30,7 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const { register, handleSubmit, setError, setValue, control, formState: { errors, isSubmitting } } = useForm<RegistrationInput, unknown, RegistrationData>({
     resolver: zodResolver(registrationSchema),
-    defaultValues: { full_name: "", mobile_number: "", parish_id: "", age: "", event_days: [], rules_version: event.rules_version ?? 1, rules_accepted: false, website: "", turnstile_token: "" },
+    defaultValues: { full_name: "", email: "", mobile_number: "", parish_id: "", age: "", event_days: [], rules_version: event.rules_version ?? 1, rules_accepted: false, website: "", turnstile_token: "" },
   });
   const mobileInput = register("mobile_number");
   const parishId = useWatch({ control, name: "parish_id" });
@@ -135,12 +135,12 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
         <small className="field-hint" id="mobile-hint">Enter 10 digits. Up to two people can use this number by registering separately.</small>
         {errors.mobile_number && <small className="field-error" role="alert">{errors.mobile_number.message}</small>}
       </div>
-      {emailEnabled && <div className="form-field">
-        <label className="field-label" htmlFor="email">Email address <span className="optional-label">Optional</span></label>
-        <input className="field" id="email" type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(errors.email)} aria-describedby="email-hint" {...register("email")} />
-        <small className="field-hint" id="email-hint">Enter your email for a copy of your pass. Download it after registering in case the email is delayed or doesn’t arrive.</small>
+      <div className="form-field">
+        <label className="field-label" htmlFor="email">Email address <span>*</span> (Your QR code will be sent here)</label>
+        <input className="field" id="email" type="email" required autoComplete="email" maxLength={254} aria-invalid={Boolean(errors.email)} aria-describedby="email-hint" {...register("email")} />
+        <small className="field-hint" id="email-hint">Please check your email address carefully. You can also download your pass after registering.</small>
         {errors.email && <small className="field-error" role="alert">{errors.email.message}</small>}
-      </div>}
+      </div>
       <div className="form-field">
         <label className="field-label" htmlFor="parish_id">Parish <span>*</span></label>
         <select id="parish_id" className="field" {...register("parish_id")}>

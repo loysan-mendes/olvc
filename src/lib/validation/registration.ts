@@ -11,10 +11,12 @@ export const parishSelectionSchema = z.object({
   return !!parish_name && parish_name.length >= 2 && parish_name.toLowerCase() !== "other";
 }, { path: ["parish_name"], message: "Enter your parish name." });
 
+export const attendeeEmail = z.string({ error: "Enter your email address." }).trim().max(254).pipe(z.email("Enter a valid email address."));
+
 export const registrationSchema = parishSelectionSchema.safeExtend({
   full_name: z.string().trim().min(2, "Enter your full name.").max(120, "Name is too long."),
   age: z.union([z.coerce.number().int().min(1).max(120), z.literal(""), z.undefined()]).optional(),
-  email: z.string().trim().max(254).refine(value => !value || z.email().safeParse(value).success, "Enter a valid email address or leave it blank.").optional(),
+  email: attendeeEmail,
   mobile_number: z.string().max(30).refine((value) => /^\d{10}$/.test(registrationMobileDigits(value)), "Enter a 10-digit Indian mobile number."),
   event_start: z.iso.date().optional(),
   event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1, "Choose at least one event day.").max(3),

@@ -1,15 +1,17 @@
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/registrations/route";
 import { PUT } from "../src/app/api/admin/settings/route";
 import { bookingQrToken, hashQrToken } from "../src/lib/security/qr";
 
-const { rpc, save, filter, refresh } = vi.hoisted(() => ({
-  rpc: vi.fn(), save: vi.fn(), filter: vi.fn().mockReturnThis(), refresh: vi.fn(),
+const { rpc, save, filter, refresh, send } = vi.hoisted(() => ({
+  send: vi.fn(), rpc: vi.fn(), save: vi.fn(), filter: vi.fn().mockReturnThis(), refresh: vi.fn(),
 }));
+vi.mock("next/server", { spy: true });
+vi.mock("@/lib/pass-email", () => ({ deliverPassEmail: send }));
 vi.mock("@/lib/auth", () => ({ requireApiRole: async () => ({ profile: { id: "admin" } }) }));
 vi.mock("@/lib/admin", () => ({ writeAudit: vi.fn() }));
-vi.mock("@/lib/env", () => ({ hasServiceConfig: () => true, hasTurnstileConfig: () => true, hasPassEmailConfig: () => false }));
+vi.mock("@/lib/env", () => ({ hasServiceConfig: () => true, hasTurnstileConfig: () => true, hasPassEmailConfig: () => true }));
 vi.mock("@/lib/event", () => ({ refreshPublicEventPages: refresh }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServiceClient: () => ({
@@ -20,7 +22,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const guest = {
-  full_name: "Test Guest", mobile_number: "9876543210", parish_id: "00000000-0000-4000-8000-000000000001",
+  full_name: "Test Guest", email: "guest@example.org", mobile_number: "9876543210", parish_id: "00000000-0000-4000-8000-000000000001",
   rules_version: 4, rules_accepted: true, event_start: "2027-01-22", event_days: ["2027-01-23"],
   recovery_code: "ab".repeat(32), turnstile_token: "test-only",
 };
@@ -39,6 +41,7 @@ function request(body: object, method = "POST") {
 describe("registration during a schedule change", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(after).mockImplementation(task => { if (typeof task === "function") void task(); });
     vi.stubEnv("RATE_LIMIT_SECRET", "test");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "test");
     vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "test");
@@ -49,14 +52,20 @@ describe("registration during a schedule change", () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
   it("reserves a place for the displayed dates and returns a recoverable pass", async () => {
-    rpc.mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: { status: "created", registration_number: "PASS1" } });
+    rpc.mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: { status: "created", id: "guest-id", registration_number: "PASS1" } });
     const response = await POST(request(guest));
     expect(response.status).toBe(201);
+    expect(send).toHaveBeenCalledWith(expect.anything(), "guest-id", { email: guest.email, code: guest.recovery_code });
     const token = bookingQrToken(guest.recovery_code, 0);
     expect(await response.json()).toMatchObject({ token, recovery_code: guest.recovery_code });
     expect(rpc).toHaveBeenLastCalledWith("register_for_schedule", expect.objectContaining({
       p_start_date: guest.event_start, p_event_days: guest.event_days, p_qr_token_hash: hashQrToken(token),
     }));
+  });
+
+  it("requires an email before reserving a place", async () => {
+    expect((await POST(request({ ...guest, email: undefined }))).status).toBe(422);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("asks for a refresh when the open form predates a schedule change", async () => {

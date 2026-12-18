@@ -40,9 +40,9 @@ describe("QR pass token", () => {
 });
 
 describe("registration validation and event dates", () => {
-  it("accepts a valid attendee without OTP or email", () => {
+  it("accepts a valid attendee with an email and no OTP", () => {
     const result = registrationSchema.safeParse({
-      full_name: "  John D'Souza ", mobile_number: "+91 98765 43210", age: "", website: "",
+      full_name: "  John D'Souza ", email: "guest@example.org", mobile_number: "+91 98765 43210", age: "", website: "",
       parish_id: "00000000-0000-4000-8000-000000000001", event_days: ["2026-11-22", "2026-11-24"],
       rules_version: 1, rules_accepted: true,
     });
@@ -50,12 +50,12 @@ describe("registration validation and event dates", () => {
     if (result.success) expect(result.data.full_name).toBe("John D'Souza");
   });
   it("rejects short names and oversized age values", () => {
-    expect(registrationSchema.safeParse({ full_name: "A", mobile_number: "+919876543210" }).success).toBe(false);
-    expect(registrationSchema.safeParse({ full_name: "A Person", mobile_number: "+919876543210", age: 140 }).success).toBe(false);
+    expect(registrationSchema.safeParse({ full_name: "A", email: "guest@example.org", mobile_number: "+919876543210" }).success).toBe(false);
+    expect(registrationSchema.safeParse({ full_name: "A Person", email: "guest@example.org", mobile_number: "+919876543210", age: 140 }).success).toBe(false);
   });
   it("accepts one attendee and rejects group submissions or oversized mobile input", () => {
     const booking = {
-      full_name: "A Person", mobile_number: "9876543210", parish_id: "00000000-0000-4000-8000-000000000001",
+      full_name: "A Person", email: "guest@example.org", mobile_number: "9876543210", parish_id: "00000000-0000-4000-8000-000000000001",
       event_days: ["2027-01-22"], rules_version: 1, rules_accepted: true,
     };
     expect(registrationSchema.safeParse(booking).success).toBe(true);
@@ -75,10 +75,10 @@ describe("registration validation and event dates", () => {
     expect(defaultConventionGuidelines).toEqual(guidelines);
   });
   it("uses one schedule for all three convention days", () => {
-    expect(conventionTime).toBe("4:00–10:00 pm");
+    expect(conventionTime).toBe("4:00 pm to 9:30 pm");
   });
   it("requires a parish name for Other and keeps official names for listed parishes", () => {
-    const attendee = { full_name: "A Person", mobile_number: "9876543210", parish_id: OTHER_PARISH_ID, event_days: ["2027-01-22"], rules_version: 2, rules_accepted: true };
+    const attendee = { full_name: "A Person", email: "guest@example.org", mobile_number: "9876543210", parish_id: OTHER_PARISH_ID, event_days: ["2027-01-22"], rules_version: 2, rules_accepted: true };
     for (const parish_name of [undefined, "", "   ", " Other ", "A".repeat(121)]) {
       const result = registrationSchema.safeParse({ ...attendee, parish_name });
       expect(result.error?.flatten().fieldErrors.parish_name).toBeDefined();
@@ -88,7 +88,7 @@ describe("registration validation and event dates", () => {
     expect(registrationParishName({ id: "00000000-0000-4000-8000-000000000001", parish_name: "Listed Parish" }, parsed.parish_name)).toBe("Listed Parish");
   });
   it("requires an active parish choice, at least one day and rules agreement", () => {
-    const valid = { full_name: "A Person", mobile_number: "+919876543210", parish_id: "00000000-0000-4000-8000-000000000001", event_days: ["2026-11-22"], rules_version: 1, rules_accepted: true };
+    const valid = { full_name: "A Person", email: "guest@example.org", mobile_number: "+919876543210", parish_id: "00000000-0000-4000-8000-000000000001", event_days: ["2026-11-22"], rules_version: 1, rules_accepted: true };
     expect(registrationSchema.safeParse(valid).success).toBe(true);
     expect(registrationSchema.safeParse({ ...valid, event_days: [] }).success).toBe(false);
     expect(registrationSchema.safeParse({ ...valid, rules_accepted: false }).success).toBe(false);

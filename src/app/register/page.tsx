@@ -34,7 +34,8 @@ export default async function RegisterPage() {
             : !event.parishes?.length ? <div className="setup-message"><strong>Parish choices are being prepared.</strong><p>The parish office is setting up the parish list. Please check back later.</p><Link href="/" className="text-link">Return to event page <ArrowLeft size={15} /></Link></div>
             : !event.registration_open || !event.start_date || !event.end_date || (event.available_slots ?? 0) < 1
               ? <div className="setup-message"><strong>{(event.available_slots ?? 0) < 1 && event.registration_open ? "All places have been reserved." : "Registration is not open yet."}</strong><p>{(event.available_slots ?? 0) < 1 && event.registration_open ? "The parish has reached the event capacity." : "Please check back for registration updates."}</p><Link href="/" className="text-link">Return to event page <ArrowLeft size={15} /></Link></div>
-              : <RegistrationForm event={event} emailEnabled={hasPassEmailConfig()} />}
+            : !hasPassEmailConfig() ? <div className="setup-message">Registration is temporarily unavailable. Please try again later or contact the parish office.</div>
+              : <RegistrationForm event={event} />}
           <div className="form-capacity"><span className="capacity-dot" /> {event ? `${event.available_slots ?? 0} of ${event.capacity} places remaining` : "Event details are being finalized"}</div>
         </section>
       </div>

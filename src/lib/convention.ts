@@ -1,4 +1,4 @@
-export const conventionTime = "4:00–10:00 pm";
+export const conventionTime = "4:00 pm to 9:30 pm";
 
 // The event page can render before Supabase is configured. Once connected,
 // always use the published version, including later changes by parish staff.

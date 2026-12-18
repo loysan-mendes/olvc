@@ -182,7 +182,7 @@ export function BookingPasses({ confirmation = false }: { confirmation?: boolean
     ))}
     {result && !pass && !result.retry && <section className="pass-recovery card">
       <h2>{savedCodes.length ? "Looking for another pass?" : "How to find your pass"}</h2>
-      <p>If you entered an email address, open the link or PDF in your confirmation email. Check your spam folder if you can’t find it.</p>
+      <p>Open the link or PDF in your confirmation email. Check your spam folder if you can’t find it.</p>
       <p>You can also check your downloads for the PDF or open a private link you saved. If you still need help, contact the parish office.</p>
     </section>}
     {confirmation && pass && <p className="success-recovery"><Link href="/register">Register another person</Link></p>}

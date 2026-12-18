@@ -1,15 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { registrationReport } from "@/lib/admin-report-filters";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
-import { bookingQrToken, createQrToken, createRecoveryCode, hashQrToken } from "@/lib/security/qr";
+import { bookingQrToken, createRecoveryCode, hashQrToken } from "@/lib/security/qr";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { deliverPassEmail } from "@/lib/pass-email";
 import { hasPassEmailConfig, hasServiceConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
 import { registrationParishName } from "@/lib/parish";
-import { parishSelectionSchema } from "@/lib/validation/registration";
+import { attendeeEmail, parishSelectionSchema } from "@/lib/validation/registration";
 import { normalizeMobileNumber } from "@/lib/validation/mobile";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +49,7 @@ const actionSchema = z.object({
   reason: z.string().trim().max(500).optional(), confirm_checked_in: z.boolean().optional(),
 });
 const manualSchema = parishSelectionSchema.safeExtend({
+  email: attendeeEmail,
   full_name: z.string().trim().min(2).max(120), mobile_number: z.string().trim().min(7).max(30),
   age: z.union([z.coerce.number().int().min(1).max(120), z.literal(""), z.undefined()]).optional(),
   event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(3),
@@ -113,11 +114,13 @@ export async function POST(request: NextRequest) {
   const manual = manualSchema.safeParse(body);
   if (!manual.success) {
     const fields = manual.error.flatten().fieldErrors;
-    return NextResponse.json({ error: fields.parish_name?.[0] ?? "Check the attendee details.", fields }, { status: 422 });
+    return NextResponse.json({ error: fields.email?.[0] ?? fields.parish_name?.[0] ?? "Check the attendee details.", fields }, { status: 422 });
   }
+  if (!hasPassEmailConfig()) return apiError("Pass email delivery is unavailable. Please try again later.", 503);
   const mobile = normalizeMobileNumber(manual.data.mobile_number);
   if (!mobile) return apiError("Enter a valid mobile number with country code.", 422);
-  const token = createQrToken();
+  const recoveryCode = createRecoveryCode();
+  const token = bookingQrToken(recoveryCode, 0);
   try {
     const supabase = createSupabaseServiceClient();
     const [{ data: event }, { data: parish }] = await Promise.all([
@@ -144,6 +147,10 @@ export async function POST(request: NextRequest) {
       return apiError(messages[result.status ?? ""] || "Manual registration could not be completed.", result.status === "duplicate" || result.status === "mobile_limit" ? 409 : 422);
     }
     await writeAudit(supabase, profile.id, "manual_register", "registration", result.id, { registration_number: result.registration_number, parish_id: parish.id });
+    const id = result.id;
+    after(async () => {
+      await deliverPassEmail(supabase, id, { email: manual.data.email, code: recoveryCode });
+    });
     return NextResponse.json({ registration_number: result.registration_number, full_name: manual.data.full_name, token }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch { return apiError("Manual registration could not be completed.", 503); }
 }

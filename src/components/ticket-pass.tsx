@@ -6,6 +6,7 @@ import Image from "next/image";
 import QRCode from "qrcode";
 import { ArrowLeft, Download, LoaderCircle, ShieldCheck } from "lucide-react";
 import { createPassPdf, type TicketData } from "@/lib/pass-pdf";
+import { conventionTime } from "@/lib/convention";
 import { formatEventDates } from "@/lib/format";
 import { qrPayload } from "@/lib/security/qr";
 
@@ -43,7 +44,7 @@ export function TicketPass({ data, children }: { data: TicketData; children?: Re
         <div className="ticket-brand"><span className="ticket-cross">✝</span><span>{event.church_name || "Our Lady of Visitation Church"}</span></div>
         <span className="eyebrow">EVENT PASS · SELECTED DAYS</span>
         <h1 className="serif">{event.event_name || "Special Spiritual Gathering"}</h1>
-        <p className="ticket-date">{formatEventDates(event.start_date, event.end_date)}</p>
+        <p className="ticket-date">{formatEventDates(event.start_date, event.end_date)} · {conventionTime}</p>
         <div className="ticket-divider" />
         <div className="ticket-person"><span>REGISTERED GUEST</span><strong>{data.registration.full_name}</strong><small>{data.registration.registration_number}</small><small>{data.registration.parish_name || "Parish not listed"}</small></div>
         <div className="ticket-qr">{qr ? <Image src={qr} alt="Your unique entry QR code" width={300} height={300} unoptimized /> : qrError ? <span className="muted">QR preview unavailable</span> : <LoaderCircle className="spin" size={24} />}</div>

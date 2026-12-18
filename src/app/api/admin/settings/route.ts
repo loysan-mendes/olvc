@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireApiRole } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
-import { hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
+import { hasPassEmailConfig, hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
 import { eventEndDate } from "@/lib/format";
 import { refreshPublicEventPages } from "@/lib/event";
@@ -48,6 +48,7 @@ export async function PUT(request: NextRequest) {
   const parsed = settingsSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Please correct the highlighted event settings.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
   const { updated_at, ...value } = parsed.data;
+  if (value.registration_open && !hasPassEmailConfig()) return apiError("Configure pass email delivery before opening registration.", 422);
   if (value.registration_open && !hasTurnstileConfig()) return apiError("Configure both Turnstile keys before opening registration.", 422);
   if (Boolean(value.start_date) !== Boolean(value.end_date)) return apiError("Choose both the start and end date.", 422);
   if (value.start_date && eventEndDate(value.start_date) !== value.end_date) {

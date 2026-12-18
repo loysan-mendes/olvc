@@ -47,7 +47,7 @@ function setup() {
   return { db, state };
 }
 
-describe("optional Brevo pass delivery", () => {
+describe("Brevo pass delivery", () => {
   beforeEach(() => {
     vi.stubEnv("BREVO_API_KEY", "test-only");
     vi.stubEnv("BREVO_SENDER_EMAIL", "organizer@example.org");
@@ -58,10 +58,10 @@ describe("optional Brevo pass delivery", () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-  it("accepts omitted or blank email and validates opt-in addresses", () => {
+  it("requires a valid email address", () => {
     const field = registrationSchema.shape.email;
-    expect(field.parse(undefined)).toBeUndefined();
-    expect(field.parse("  ")).toBe("");
+    expect(field.safeParse(undefined).success).toBe(false);
+    expect(field.safeParse("  ").success).toBe(false);
     expect(field.parse("  guest@example.org ")).toBe(recipient.email);
     expect(field.safeParse("mistyped@").success).toBe(false);
   });
@@ -83,7 +83,7 @@ describe("optional Brevo pass delivery", () => {
       expect(payload.replyTo.email).toBe("organizer@example.org");
       expect(payload.textContent).toContain("https://event.example.org/ticket#" + recipient.code);
       expect(payload.textContent).toContain("28 February 2027");
-      expect(payload.textContent).toContain("4:00–10:00 pm");
+      expect(payload.textContent).toContain("4:00 pm to 9:30 pm");
       expect(payload.textContent).toContain("Test Hall");
       const pdf = Buffer.from(payload.attachment[0].content, "base64").toString("latin1");
       expect(pdf.startsWith("%PDF-")).toBe(true);

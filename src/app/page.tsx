@@ -6,7 +6,8 @@ import { churchLocation, SiteFooter, SiteHeader } from "@/components/brand";
 import { defaultEvent, readPublicEvent } from "@/lib/event";
 import { formatEventDates } from "@/lib/format";
 import { hasTurnstileConfig } from "@/lib/env";
-import { defaultConventionGuidelines } from "@/lib/convention";
+import { ConventionPoster } from "@/components/convention-poster";
+import { conventionTime, defaultConventionGuidelines } from "@/lib/convention";
 
 export const dynamic = "force-static";
 export const revalidate = 30;
@@ -18,7 +19,6 @@ const convention = {
   endDate: "2027-01-24",
   priest: "Rev. Fr. Dominic Valanmanal",
   venue: churchLocation.name,
-  poster: "/grace-anointing-bible-convention-poster.jpeg",
 };
 
 export default async function HomePage() {
@@ -68,7 +68,7 @@ export default async function HomePage() {
                   <dt><CalendarDays size={20} aria-hidden="true" />{isConvention && startDate ? "Dates & times" : "Dates"}</dt>
                   <dd>
                     <strong>{startDate && endDate ? formatEventDates(startDate, endDate) : "Dates to be announced"}</strong>
-                    {isConvention && startDate && <span>4:00 to 10:00 pm on all three days</span>}
+                    {isConvention && startDate && <span>{conventionTime} on all three days</span>}
                   </dd>
                 </div>
                 <div className="hero-fact">
@@ -129,8 +129,8 @@ export default async function HomePage() {
                   <li>Praise and worship, rosary, and spiritual sharing</li>
                 </ul>
               </div>
-              <a className="poster-image-link" href={convention.poster} target="_blank" rel="noreferrer">
-                <Image src={convention.poster} alt="Grace Anointing Bible Convention poster" width={765} height={1280} sizes="(max-width: 760px) 100vw, 360px" />
+              <a className="poster-image-link" href="/poster" target="_blank" rel="noreferrer">
+                <ConventionPoster />
                 <span className="text-link poster-open">View full poster <ArrowRight size={15} aria-hidden="true" /></span>
               </a>
             </div>
@@ -155,7 +155,7 @@ export default async function HomePage() {
         </section>
 
         <section className="faq-section" id="faq"><div className="container faq-grid"><div><h2 className="serif">Questions &amp; answers</h2></div>
-          <div className="faq-list"><details><summary>How do I reserve a place?<span aria-hidden="true">+</span></summary><p>Register each person separately. Up to two attendees can use the same mobile number. Each person chooses their own days and receives a separate QR pass to download or print.</p></details>
+          <div className="faq-list"><details><summary>How do I reserve a place?<span aria-hidden="true">+</span></summary><p>Register each person separately. Up to two attendees can use the same mobile number. Each person chooses their own days and receives a separate QR pass by email. You can also download or print it after registering.</p></details>
             <details><summary>Do I need to register for each day?<span aria-hidden="true">+</span></summary><p>Register once and select the days you plan to attend. Your QR pass is valid on your selected days only.</p></details>
             <details><summary>What should I bring?<span aria-hidden="true">+</span></summary><p>Please bring your own water, snacks, medicines, a wheelchair (if needed), a Bible, a notebook, and other essentials. Please also bring your QR pass on your phone or as a printed copy, and check the <a className="text-link" href="#guidelines">attendee guidelines</a> before you travel.</p></details>
             <details><summary>Where can I ask for help?<span aria-hidden="true">+</span></summary><p>Please contact the parish office using the details in the footer.</p></details>

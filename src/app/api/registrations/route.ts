@@ -41,13 +41,15 @@ export async function POST(request: NextRequest) {
   if (!hasServiceConfig()) return apiError("Registration is not set up yet. Please contact the parish office.", 503);
   if (!hasTurnstileConfig()) return apiError("Online registration is temporarily unavailable while anti-spam protection is configured.", 503);
 
+  if (!hasPassEmailConfig()) return apiError("Registration is temporarily unavailable. Please contact the parish office.", 503);
+
   let body: unknown;
   try { body = await request.json(); }
   catch { return apiError("Please submit a valid registration form."); }
   const parsed = registrationSchema.safeParse(body);
   if (!parsed.success) {
     const fields = parsed.error.flatten().fieldErrors;
-    const error = fields.family_members ? "Please refresh the page and register each person separately." : "Please check your details.";
+    const error = fields.family_members ? "Please refresh the page and register each person separately." : fields.email?.[0] ?? "Please check your details.";
     return NextResponse.json({ error, fields }, { status: 422 });
   }
   if (parsed.data.website) return apiError("Please try again.", 400);
@@ -94,7 +96,7 @@ export async function POST(request: NextRequest) {
     }
     const email = parsed.data.email;
     const id = result.id;
-    if (email && id && hasPassEmailConfig()) {
+    if (id) {
       after(async () => {
         await deliverPassEmail(supabase, id, { email, code: recoveryCode });
       });
