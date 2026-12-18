@@ -13,31 +13,24 @@ export function canSignIn(profile: { role: string; active: boolean; shared_volun
 const staffSession = z.object({
   id: z.string().uuid(), full_name: z.string(), active: z.literal(true),
   role: z.enum(["admin", "coordinator", "volunteer"]), parish_id: z.string().uuid().nullable(),
-  shared_volunteer: z.boolean(), enrolled: z.boolean(), needs_mfa: z.boolean(),
+  shared_volunteer: z.boolean(),
 });
 
-// The database checks the signed caller, active session, staff role and MFA
-// together. No profile data or assurance level comes from browser storage.
+// The database verifies the caller's active session, account and staff role.
 export async function readStaffSession(client: Awaited<ReturnType<typeof createSupabaseServerClient>>) {
   const { data, error } = await client.rpc("get_staff_session");
   const parsed = staffSession.safeParse(data);
   if (error || !parsed.success || !canSignIn(parsed.data)) return null;
-  if (parsed.data.role === "admin" && !parsed.data.enrolled && !parsed.data.needs_mfa) return null;
   return parsed.data;
 }
 
-export async function getStaffSession() {
+export async function getUserProfile(): Promise<UserProfile | null> {
   if (!hasSupabaseConfig()) return null;
   const client = await createSupabaseServerClient();
   const { data: { user } } = await client.auth.getUser();
   if (!user) return null;
   const staff = await readStaffSession(client);
   return staff?.id === user.id ? staff : null;
-}
-
-export async function getUserProfile(): Promise<UserProfile | null> {
-  const session = await getStaffSession();
-  return session && !session.needs_mfa ? session : null;
 }
 
 export async function requireApiRole(roles: Array<UserProfile["role"]>) {

@@ -32,6 +32,6 @@ export async function POST(request: NextRequest) {
       await supabase.auth.signOut({ scope: "local" });
       return apiError("This account is not active for event staff access.", 403);
     }
-    return NextResponse.json({ role: profile.role, needsMfa: profile.needs_mfa }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ role: profile.role }, { headers: { "Cache-Control": "no-store" } });
   } catch { return apiError("Staff sign-in could not be completed.", 503); }
 }

@@ -4,9 +4,9 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 
 ## Staff access and database safeguards
 
-Apply [the access migration](supabase/migrations/20261218163617_restrict_staff_and_data_access.sql) before deploying the sign-in changes. Keep `olvc_private` outside the exposed API schemas. The app checks the caller's current Supabase session, staff role, and account status. Admin access requires a verified TOTP factor and an AAL2 session.
+Apply [the access migration](supabase/migrations/20261218163617_restrict_staff_and_data_access.sql) followed by [the password sign-in migration](supabase/migrations/20261218164855_keep_password_staff_sign_in.sql) before deploying. Keep `olvc_private` outside the exposed API schemas.
 
-Enable authenticator enrollment and verification in Supabase Auth. At the first admin sign-in, choose **Show setup QR code**, scan the private code with an authenticator app, then enter the six digits. Complete setup immediately with the owner present. Until the first factor is enrolled, anyone with the admin password could enroll one. For a lost device, the project owner must verify the administrator's identity, reset the affected factor and revoke sessions through Supabase Auth, then supervise re-enrollment.
+Staff sign in with email and password. The app checks the current Supabase session, staff role and account status. Use a strong, unique password for each administrator.
 
 Keep production database keys out of preview environments. Browser roles have no direct table writes. Server-side cancellations preserve history. Deletion of core records requires a separate privileged database operation. The optional disposable-project integration test uses privileged cleanup, so run it only on an isolated test instance with test teardown permissions, never by re-granting production access.
 
