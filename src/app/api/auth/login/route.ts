@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createSupabaseServerClient, createSupabaseServiceClient } from "@/lib/supabase/server";
 import { apiError, getClientAddress, hashRateKey, requireSameOrigin } from "@/lib/security/request";
 import { hasServiceConfig } from "@/lib/env";
-import { canSignIn } from "@/lib/auth";
+import { readStaffSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -27,11 +27,11 @@ export async function POST(request: NextRequest) {
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password: parsed.data.password });
     if (error || !data.user) return apiError("Email or password was not recognized.", 401);
-    const { data: profile, error: profileError } = await supabase.from("profiles").select("role, active, shared_volunteer").eq("id", data.user.id).maybeSingle();
-    if (profileError || !profile || !canSignIn(profile)) {
+    const profile = await readStaffSession(supabase);
+    if (!profile || profile.id !== data.user.id) {
       await supabase.auth.signOut({ scope: "local" });
       return apiError("This account is not active for event staff access.", 403);
     }
-    return NextResponse.json({ role: profile.role }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ role: profile.role, needsMfa: profile.needs_mfa }, { headers: { "Cache-Control": "no-store" } });
   } catch { return apiError("Staff sign-in could not be completed.", 503); }
 }

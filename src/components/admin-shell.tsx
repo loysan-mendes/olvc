@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { CalendarDays, ClipboardList, DoorOpen, LayoutDashboard, LogOut, Menu, Settings2, UsersRound, MapPinned, ScrollText, X } from "lucide-react";
 
 const links = [
@@ -17,11 +17,14 @@ const links = [
 
 export function AdminShell({ children, name, role }: { children: React.ReactNode; name: string; role: "admin" | "volunteer" }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   async function signOut() {
     setMenuOpen(false);
-    try { await fetch("/api/auth/logout", { method: "POST" }); } finally { router.push("/admin/login"); router.refresh(); }
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error();
+      window.location.replace("/admin/login");
+    } catch { window.alert("Sign-out failed. Please check your connection and try again."); }
   }
   const navItems = (
     <>

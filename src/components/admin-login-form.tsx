@@ -19,7 +19,7 @@ export function AdminLoginForm({ configured }: { configured: boolean }) {
       const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Email or password was not recognized.");
-      router.replace(result.role === "admin" ? "/admin/dashboard" : result.role === "coordinator" ? "/coordinator/dashboard" : "/scanner"); router.refresh();
+      router.replace(result.needsMfa ? "/admin/mfa" : result.role === "admin" ? "/admin/dashboard" : result.role === "coordinator" ? "/coordinator/dashboard" : "/scanner"); router.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Sign in could not be completed."); }
     finally { setBusy(false); }
   }

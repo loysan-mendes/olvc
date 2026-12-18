@@ -65,11 +65,12 @@ export async function PATCH(request: NextRequest) {
   if (error || !profile) return error;
   const parsed = z.object({ id: z.string().uuid(), active: z.boolean() }).safeParse(await request.json().catch(() => null));
   if (!parsed.success) return apiError("Choose a valid staff account.", 422);
-  if (parsed.data.id === profile.id && !parsed.data.active) return apiError("You cannot deactivate your own administrator account.", 409);
   try {
     const supabase = createSupabaseServiceClient();
-    const { error: updateError } = await supabase.from("profiles").update({ active: parsed.data.active }).eq("id", parsed.data.id);
+    const { data, error: updateError } = await supabase.from("profiles").update({ active: parsed.data.active })
+      .eq("id", parsed.data.id).in("role", ["volunteer", "coordinator"]).select("id").maybeSingle();
     if (updateError) return apiError("Staff access could not be updated.", 503);
+    if (!data) return apiError("Only volunteer and coordinator accounts can be updated here.", 403);
     await writeAudit(supabase, profile.id, parsed.data.active ? "activate_profile" : "deactivate_profile", "profile", parsed.data.id);
     return NextResponse.json({ ok: true });
   } catch { return apiError("Staff access could not be updated.", 503); }
