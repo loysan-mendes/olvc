@@ -1,10 +1,4 @@
-const conventionTime = "4:00–10:00 pm";
-
-export const conventionTimes: Readonly<Partial<Record<string, string>>> = {
-  "2027-01-22": conventionTime,
-  "2027-01-23": conventionTime,
-  "2027-01-24": conventionTime,
-};
+export const conventionTime = "4:00–10:00 pm";
 
 // The event page can render before Supabase is configured. Once connected,
 // always use the published version, including later changes by parish staff.

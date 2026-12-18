@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import QRCode from "qrcode";
 import { z } from "zod";
 import { RECOVERY_CODE_PATTERN } from "@/lib/booking";
-import { conventionTimes } from "@/lib/convention";
+import { conventionTime } from "@/lib/convention";
 import { hasPassEmailConfig, requiredEnv } from "@/lib/env";
 import { createPassPdf, type TicketData } from "@/lib/pass-pdf";
 import { bookingQrToken, hashQrToken, qrPayload } from "@/lib/security/qr";
@@ -42,7 +42,7 @@ async function sendToBrevo(ticket: TicketData, recipient: Recipient) {
   if (origin.protocol !== "https:") throw new Error("Pass links require HTTPS");
   const dates = (registration.event_days ?? []).map(day => {
     const label = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeZone: "UTC" }).format(new Date(day));
-    return conventionTimes[day] ? `${label} · ${conventionTimes[day]}` : label;
+    return `${label} · ${conventionTime}`;
   });
   const sender = { email: requiredEnv("BREVO_SENDER_EMAIL"), name: requiredEnv("BREVO_SENDER_NAME") };
   const message = [

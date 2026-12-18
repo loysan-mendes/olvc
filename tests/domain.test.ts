@@ -6,8 +6,8 @@ import { getClientAddress, requireSameOrigin } from "../src/lib/security/request
 import { normalizeMobileNumber } from "../src/lib/validation/mobile";
 import { OTHER_PARISH_ID, registrationParishName } from "../src/lib/parish";
 import { registrationSchema } from "../src/lib/validation/registration";
-import { formatEventDates } from "../src/lib/format";
-import { conventionTimes, defaultConventionGuidelines } from "../src/lib/convention";
+import { eventEndDate, formatEventDates } from "../src/lib/format";
+import { conventionTime, defaultConventionGuidelines } from "../src/lib/convention";
 
 describe("mobile number normalization", () => {
   it("normalizes a valid Indian mobile to E.164", () => {
@@ -68,12 +68,14 @@ describe("registration validation and event dates", () => {
     const migration = readFileSync("supabase/migrations/20261216000001_guidelines_and_schedule.sql", "utf8");
     const guidelines = [...migration.matchAll(/^    '(.+)'[,]?\r?$/gm)].map((match) => match[1]);
     expect(guidelines).toHaveLength(10);
+    const update = readFileSync("supabase/migrations/20261217121154_update_attendee_guidelines_and_schedule.sql", "utf8");
+    const essentials = update.match(/v_essentials text := '(.+)';/);
+    expect(essentials?.[1]).toContain("a Bible, a notebook");
+    guidelines[4] = essentials![1];
     expect(defaultConventionGuidelines).toEqual(guidelines);
   });
-  it("uses the published convention times for the three January dates", () => {
-    expect(conventionTimes).toEqual({
-      "2027-01-22": "4:00–10:00 pm", "2027-01-23": "4:00–10:00 pm", "2027-01-24": "4:00–10:00 pm",
-    });
+  it("uses one schedule for all three convention days", () => {
+    expect(conventionTime).toBe("4:00–10:00 pm");
   });
   it("requires a parish name for Other and keeps official names for listed parishes", () => {
     const attendee = { full_name: "A Person", mobile_number: "9876543210", parish_id: OTHER_PARISH_ID, event_days: ["2027-01-22"], rules_version: 2, rules_accepted: true };
@@ -91,9 +93,16 @@ describe("registration validation and event dates", () => {
     expect(registrationSchema.safeParse({ ...valid, event_days: [] }).success).toBe(false);
     expect(registrationSchema.safeParse({ ...valid, rules_accepted: false }).success).toBe(false);
   });
+  it("calculates the end across calendar boundaries and rejects impossible dates", () => {
+    expect(eventEndDate("2027-02-28")).toBe("2027-03-02");
+    expect(eventEndDate("2028-02-28")).toBe("2028-03-01");
+    expect(eventEndDate("2027-12-31")).toBe("2028-01-02");
+    expect(eventEndDate("2027-02-29")).toBe("");
+    expect(eventEndDate("")).toBe("");
+  });
   it("keeps the 22–24 event dates timezone stable", () => {
     expect(formatEventDates("2026-11-22", "2026-11-24")).toBe("22 November 2026 – 24 November 2026");
-    expect(formatEventDates(null, null)).toBe("22–24 · Dates to be announced");
+    expect(formatEventDates(null, null)).toBe("Dates to be announced");
   });
 });
 

@@ -27,15 +27,15 @@ export default async function HomePage() {
   const isConvention =
     event.event_name === defaultEvent.event_name ||
     event.event_name.toLowerCase().includes(convention.name.toLowerCase());
-  const startDate = event.start_date ?? (isConvention ? convention.startDate : null);
-  const endDate = event.end_date ?? (isConvention ? convention.endDate : null);
+  const startDate = liveEvent ? event.start_date : (isConvention ? convention.startDate : null);
+  const endDate = liveEvent ? event.end_date : (isConvention ? convention.endDate : null);
   const showPoster = isConvention && startDate === convention.startDate && endDate === convention.endDate;
   const eventName = event.event_name === defaultEvent.event_name ? convention.name : event.event_name;
   const guest = event.visiting_priest_name || (isConvention ? convention.priest : null);
   const guidelines = liveEvent ? liveEvent.event_rules ?? [] : defaultConventionGuidelines;
   const venue = event.venue || (isConvention ? convention.venue : null);
   // The published convention venue may include the older, abbreviated address.
-  const showAddress = showPoster && (
+  const showAddress = isConvention && (
     !event.venue || [event.church_name, convention.venue].includes(event.venue) ||
     event.venue.startsWith(`${convention.venue} Seawoods,`)
   );
@@ -65,10 +65,10 @@ export default async function HomePage() {
 
               <dl className="hero-facts" id="details">
                 <div className="hero-fact">
-                  <dt><CalendarDays size={20} aria-hidden="true" />{showPoster ? "Dates & times" : "Dates"}</dt>
+                  <dt><CalendarDays size={20} aria-hidden="true" />{isConvention && startDate ? "Dates & times" : "Dates"}</dt>
                   <dd>
                     <strong>{startDate && endDate ? formatEventDates(startDate, endDate) : "Dates to be announced"}</strong>
-                    {showPoster && <span>4:00 to 10:00 pm on all three days</span>}
+                    {isConvention && startDate && <span>4:00 to 10:00 pm on all three days</span>}
                   </dd>
                 </div>
                 <div className="hero-fact">

@@ -23,6 +23,12 @@ A Next.js application for the Special Spiritual Gathering: public registration, 
 - The [attendee and cancellation migration](supabase/migrations/20261214112734_attendee_duplicates_and_cancellation_count.sql) limits confirmed registrations to one per name and mobile number, ignoring case and extra whitespace. Two different names can still share a phone. Cancellation frees the name and returns the check-in count for staff review.
 - Cancellation records with a reason and administrator audit entry. Cancellation revokes the pass and releases the active capacity slot; a later registration receives a new ID and QR token.
 
+## Releasing the rescheduling update
+
+Apply the [rescheduling migration](supabase/migrations/20261217124227_enable_event_rescheduling.sql) before deploying the web app. The new registration API calls `register_for_schedule`. The existing API can continue using `register_public_attendee` during deployment. Applying the migration itself does not reschedule the event.
+
+After deployment, verify that the homepage and registration form show the same dates and times. If you change dates in **Admin → Event settings**, attendees keep their selected day numbers and QR tokens. Notify attendees separately to download updated passes. The first check-in locks dates.
+
 ## Optional pass delivery with Brevo
 
 Apply [the pass email migration](supabase/migrations/20261214071253_optional_pass_email.sql) before enabling the feature. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME` on the server. Use a verified sender and a restricted key with transactional email access. Set `PASS_SITE_ORIGIN` if the public site differs from https://olvc.vercel.app. Leave Brevo credentials unset in test environments to disable the field and sending.
@@ -69,7 +75,7 @@ Only opted-in registrations have a delivery record. The server encrypts the addr
    ```
 
 3. Sign in at `/admin/login`. Administrators can proceed directly to the dashboard; volunteers can proceed to the scanner.
-4. Open **Event settings** and set the visiting priest details, venue, public description, contact details, logo URL, exact month/year for the 22nd–24th, and any optional registration fields. The database requires the dates to be the 22nd through the 24th of one month. Keep registration closed until the event details and bot protection are ready.
+4. Open **Event settings** and set the visiting priest details, venue, public description, contact details, logo URL, start date, and any optional registration fields. The end date is calculated automatically. Keep registration closed until the event details and bot protection are ready.
 5. Open **Parishes** to enter the parish names, assign coordinator accounts and activate them. The requirements did not include the 11 official parish names, so the migration does not create placeholder parish records. Existing free-text parish values are linked when their name matches a parish you add.
 6. Open **Event rules** to review and publish the initial rules. Public registration currently uses Turnstile without phone or attendee email verification.
 

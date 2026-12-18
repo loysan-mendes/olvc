@@ -31,10 +31,10 @@ function setup() {
           return Response.json([]);
         return Response.json([{
           full_name: "Test Guest", registration_number: "OLVC-2027-000042", status: "confirmed",
-          parish_name: "Test Parish", accepted_rules_version: 2, registration_days: [{ event_date: "2027-01-22" }],
+          parish_name: "Test Parish", accepted_rules_version: 2, registration_days: [{ event_date: "2027-02-28" }],
         }]);
       case "/rest/v1/rpc/get_public_event_summary":
-        return Response.json({ event_name: "Test Convention", venue: "Test Hall", start_date: "2027-01-22", end_date: "2027-01-24" });
+        return Response.json({ event_name: "Test Convention", venue: "Test Hall", start_date: "2027-02-28", end_date: "2027-03-02" });
       case "/rest/v1/event_rule_versions":
         return Response.json({ rules: defaultConventionGuidelines.map(text => ({ text })) });
       case "/rest/v1/rpc/consume_rate_limit": return Response.json(state.allowed);
@@ -82,6 +82,7 @@ describe("optional Brevo pass delivery", () => {
       expect(payload.to).toEqual([{ email: recipient.email }]);
       expect(payload.replyTo.email).toBe("organizer@example.org");
       expect(payload.textContent).toContain("https://event.example.org/ticket#" + recipient.code);
+      expect(payload.textContent).toContain("28 February 2027");
       expect(payload.textContent).toContain("4:00–10:00 pm");
       expect(payload.textContent).toContain("Test Hall");
       const pdf = Buffer.from(payload.attachment[0].content, "base64").toString("latin1");

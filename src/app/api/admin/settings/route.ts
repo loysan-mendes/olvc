@@ -5,6 +5,7 @@ import { createSupabaseServiceClient } from "@/lib/supabase/server";
 import { apiError, requireSameOrigin } from "@/lib/security/request";
 import { hasServiceConfig, hasTurnstileConfig } from "@/lib/env";
 import { writeAudit } from "@/lib/admin";
+import { eventEndDate } from "@/lib/format";
 import { refreshPublicEventPages } from "@/lib/event";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export async function GET() {
 }
 
 const settingsSchema = z.object({
+  updated_at: z.iso.datetime({ offset: true }),
   church_name: z.string().trim().min(2).max(120),
   event_name: z.string().trim().min(2).max(160),
   event_description: z.string().trim().max(3000),
@@ -45,14 +47,11 @@ export async function PUT(request: NextRequest) {
   if (!hasServiceConfig()) return apiError("Event settings are unavailable.", 503);
   const parsed = settingsSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Please correct the highlighted event settings.", fields: parsed.error.flatten().fieldErrors }, { status: 422 });
-  const value = parsed.data;
+  const { updated_at, ...value } = parsed.data;
   if (value.registration_open && !hasTurnstileConfig()) return apiError("Configure both Turnstile keys before opening registration.", 422);
   if (Boolean(value.start_date) !== Boolean(value.end_date)) return apiError("Choose both the start and end date.", 422);
-  if (value.start_date) {
-    const start = new Date(`${value.start_date}T12:00:00Z`); const end = new Date(`${value.end_date}T12:00:00Z`);
-    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end.getTime() - start.getTime() !== 2 * 86400000 || start.getUTCDate() !== 22 || end.getUTCDate() !== 24 || start.getUTCMonth() !== end.getUTCMonth() || start.getUTCFullYear() !== end.getUTCFullYear()) {
-      return apiError("The event dates must be the 22nd through the 24th of one month.", 422);
-    }
+  if (value.start_date && eventEndDate(value.start_date) !== value.end_date) {
+    return apiError("Choose three consecutive event dates.", 422);
   }
   if (value.registration_open && !value.start_date) return apiError("Set the event dates before opening registration.", 422);
   try { new Intl.DateTimeFormat("en", { timeZone: value.timezone }); }
@@ -73,9 +72,12 @@ export async function PUT(request: NextRequest) {
       venue: value.venue || null,
       event_description: value.event_description || null,
     };
-    const { data, error: updateError } = await supabase.from("events").update(update).eq("is_current", true).select().single();
+    const { data, error: updateError } = await supabase.from("events").update(update)
+      .eq("is_current", true).eq("updated_at", updated_at).select().maybeSingle();
+    if (!updateError && !data) return apiError("Another change was saved. Refresh the page before editing settings again.", 409);
+    if (updateError?.code === "OV005") return apiError("Some selected days are outside the event dates. Review registrations before rescheduling.", 409);
     if (updateError?.code === "OV001") return apiError("Capacity cannot be lower than the number of confirmed registrations.", 409);
-    if (updateError?.code === "OV002") return apiError("Event dates cannot be changed while confirmed registrations or recorded check-ins exist.", 409);
+    if (updateError?.code === "OV002") return apiError("Event dates cannot be changed after check-ins have been recorded, or cleared while registrations have selected days.", 409);
     if (updateError || !data) return apiError("Event settings could not be saved.", 503);
     refreshPublicEventPages();
     await writeAudit(supabase, profile.id, "update_event_settings", "event", data.id, { fields: Object.keys(update) });

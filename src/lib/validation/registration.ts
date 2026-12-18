@@ -16,6 +16,7 @@ export const registrationSchema = parishSelectionSchema.safeExtend({
   age: z.union([z.coerce.number().int().min(1).max(120), z.literal(""), z.undefined()]).optional(),
   email: z.string().trim().max(254).refine(value => !value || z.email().safeParse(value).success, "Enter a valid email address or leave it blank.").optional(),
   mobile_number: z.string().max(30).refine((value) => /^\d{10}$/.test(registrationMobileDigits(value)), "Enter a 10-digit Indian mobile number."),
+  event_start: z.iso.date().optional(),
   event_days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1, "Choose at least one event day.").max(3),
   // Reject stale group submissions instead of silently dropping other attendees.
   family_members: z.array(z.never()).max(0).optional(),

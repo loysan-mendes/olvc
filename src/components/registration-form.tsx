@@ -12,7 +12,7 @@ import type { EventSettings } from "@/lib/event";
 import { registrationMobileDigits } from "@/lib/validation/mobile";
 import { OTHER_PARISH_ID, PARISH_NAME_LIMIT } from "@/lib/parish";
 import { postRegistrationJson, recoverRegistration } from "@/lib/registration-recovery";
-import { conventionTimes } from "@/lib/convention";
+import { conventionTime } from "@/lib/convention";
 
 function dayLabel(value: string) {
   return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`));
@@ -40,7 +40,11 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
   useEffect(() => {
     setValue("rules_version", event.rules_version ?? 1);
     setValue("rules_accepted", false);
-  }, [event.rules_version, setValue]);
+  }, [event.rules_version, event.start_date, setValue]);
+
+  useEffect(() => {
+    setValue("event_days", []);
+  }, [event.start_date, setValue]);
 
   async function submit(values: RegistrationData) {
     if (activeSubmission.current) return;
@@ -60,13 +64,13 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
       }
       const code = pendingBooking.current.code;
       const { response, data: result } = await postRegistrationJson(
-        "/api/registrations", { ...values, recovery_code: code }, controller.signal, 25000,
+        "/api/registrations", { ...values, event_start: event.start_date, recovery_code: code }, controller.signal, 25000,
       );
       if (controller.signal.aborted) return;
       if (response.status >= 500 || response.status === 408) throw new Error("Registration status unknown");
       if (!response.ok) {
         setServerError(result.error || "Registration could not be completed.");
-        if (response.status === 409 && typeof result.error === "string" && result.error.toLowerCase().includes("rules")) {
+        if (response.status === 409 && typeof result.error === "string" && /rules|dates/i.test(result.error)) {
           router.refresh();
         }
         if (turnstileSiteKey) { setValue("turnstile_token", ""); setCaptchaKey((key) => key + 1); }
@@ -134,7 +138,7 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
       {emailEnabled && <div className="form-field">
         <label className="field-label" htmlFor="email">Email address <span className="optional-label">Optional</span></label>
         <input className="field" id="email" type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(errors.email)} aria-describedby="email-hint" {...register("email")} />
-        <small className="field-hint" id="email-hint">We’ll email your PDF pass and a private link to reopen it. Check the address carefully and save a copy after registering.</small>
+        <small className="field-hint" id="email-hint">Enter your email for a copy of your pass. Download it after registering in case the email is delayed or doesn’t arrive.</small>
         {errors.email && <small className="field-error" role="alert">{errors.email.message}</small>}
       </div>}
       <div className="form-field">
@@ -153,11 +157,11 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
         {errors.parish_name && <small id="parish-name-error" className="field-error" role="alert">{errors.parish_name.message}</small>}
       </div>}
       <fieldset className="form-field day-choice-field">
-        <legend className="field-label">Event days and programme times <span>*</span></legend>
+        <legend className="field-label">Event dates and times <span>*</span></legend>
         <div className="day-choice-list">
           {event.event_days?.map((day) => <label className="day-choice" key={day}>
             <input type="checkbox" checked={selectedDays.includes(day)} onChange={(event) => setDay(day, event.target.checked)} />
-            <span>{dayLabel(day)}{conventionTimes[day] && <> · {conventionTimes[day]}</>}</span>
+            <span>{dayLabel(day)} · {conventionTime}</span>
           </label>)}
         </div>
         {errors.event_days && <small className="field-error">{errors.event_days.message}</small>}
@@ -165,7 +169,7 @@ export function RegistrationForm({ event, emailEnabled }: { event: EventSettings
       {event.optional_fields?.age && <div className="form-field"><label className="field-label" htmlFor="age">Age</label><input id="age" className="field" type="number" min={1} max={120} inputMode="numeric" placeholder="Optional" {...register("age")} />{errors.age && <small className="field-error">{errors.age.message}</small>}</div>}
       <section className="registration-rules"><strong>Guidelines for attendees</strong><ol>{(event.event_rules ?? []).map((rule, index) => <li key={`${event.rules_version}-${index}`}>{rule}</li>)}</ol><label className="rules-agreement"><input type="checkbox" {...register("rules_accepted")} /><span>I have read and agree to the attendee guidelines. <b>*</b></span></label>{errors.rules_accepted && <small className="field-error">{errors.rules_accepted.message}</small>}</section>
       <div className="honeypot" aria-hidden="true"><label htmlFor="website">Leave this field empty</label><input id="website" tabIndex={-1} autoComplete="off" {...register("website")} /></div>
-      {turnstileSiteKey && <div className="turnstile-wrap"><Turnstile key={captchaKey} siteKey={turnstileSiteKey} options={{ theme: "light", action: "olvc-registration" }} onSuccess={(token) => setValue("turnstile_token", token, { shouldValidate: true })} onExpire={() => setValue("turnstile_token", "")} onError={() => { setValue("turnstile_token", ""); setServerError("Please complete the anti-spam check again."); }} /></div>}
+      {turnstileSiteKey && <div className="turnstile-wrap"><Turnstile key={captchaKey} siteKey={turnstileSiteKey} options={{ theme: "light", size: "flexible", action: "olvc-registration" }} onSuccess={(token) => setValue("turnstile_token", token, { shouldValidate: true })} onExpire={() => setValue("turnstile_token", "")} onError={() => { setValue("turnstile_token", ""); setServerError("Please complete the anti-spam check again."); }} /></div>}
       {serverError && <div className="form-alert" role="alert">{serverError}</div>}
       {retryCode && <Link className="text-link" href={`/ticket#${retryCode}`}>Check whether your pass was created</Link>}
       <button className="btn btn-primary submit-button" type="submit" disabled={isSubmitting || Boolean(turnstileSiteKey && !turnstileToken)}>{isSubmitting ? <><LoaderCircle size={17} className="spin" /> {checking ? "Checking for your pass…" : "Securing your place…"}</> : <>Complete registration <ArrowRight size={17} /></>}</button>

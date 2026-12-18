@@ -63,8 +63,20 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       const { data: selected } = await supabase.from("registration_days").select("event_date").eq("registration_id", createdIds[0]);
       expect(selected?.map((row) => row.event_date).sort()).toEqual(["2099-12-22", "2099-12-24"]);
 
-      const changeDates = await supabase.from("events").update({ start_date: "2099-11-22", end_date: "2099-11-24" }).eq("id", temporaryEventId);
-      expect(changeDates.error?.code).toBe("OV002");
+      const changeDates = await supabase.from("events").update({ start_date: "2099-12-23", end_date: "2099-12-25" }).eq("id", temporaryEventId);
+      expect(changeDates.error).toBeNull();
+      const moved = await supabase.from("registration_days").select("event_date").eq("registration_id", createdIds[0]);
+      expect(moved.data?.map(row => row.event_date).sort()).toEqual(["2099-12-23", "2099-12-25"]);
+      const stale = await supabase.rpc("register_for_schedule", {
+        p_start_date: "2099-12-22", p_event_days: ["2099-12-24"], p_rules_version: 1,
+        p_mobile_number: `+91987${nowDigits}`, p_mobile_key: hashQrToken(createQrToken()),
+        p_full_name: "Stale Guest", p_age: null, p_parish_id: temporaryParishIds[0],
+        p_parish_name: null, p_qr_token_hash: hashQrToken(createQrToken()),
+      });
+      expect(stale.error).toBeNull();
+      expect(stale.data.status).toBe("dates_changed");
+      const restore = await supabase.from("events").update({ start_date: "2099-12-22", end_date: "2099-12-24" }).eq("id", temporaryEventId);
+      expect(restore.error).toBeNull();
       const raiseCapacity = await supabase.from("events").update({ capacity: 3 }).eq("id", temporaryEventId);
       expect(raiseCapacity.error).toBeNull();
       const [lastPlace, reduceCapacity] = await Promise.all([
@@ -103,6 +115,8 @@ describe.skipIf(!enabled)("parish registration integration", () => {
       const cancelledId = createdIds[0];
       const { error: checkinError } = await supabase.from("check_ins").insert({ registration_id: cancelledId, event_date: "2099-12-22", volunteer_id: volunteerId, scanner_station: "integration" });
       expect(checkinError).toBeNull();
+      const locked = await supabase.from("events").update({ start_date: "2099-12-23", end_date: "2099-12-25" }).eq("id", temporaryEventId);
+      expect(locked.error?.code).toBe("OV002");
       const duplicateCheckin = await supabase.from("check_ins").insert({ registration_id: cancelledId, event_date: "2099-12-22", volunteer_id: volunteerId, scanner_station: "integration" });
       expect(duplicateCheckin.error).not.toBeNull();
       const needsConfirmation = await supabase.rpc("cancel_registration", { p_registration_id: cancelledId, p_actor_id: adminId, p_reason: "Disposable integration test", p_confirm_checked_in: false });
@@ -129,7 +143,7 @@ describe.skipIf(!enabled)("parish registration integration", () => {
         p_parish_name: "Must not replace the directory name", p_event_days: ["2099-12-24", "2099-12-22"],
         p_rules_version: 1, p_qr_token_hash: hash,
       };
-      const retries = await Promise.all(Array.from({ length: 4 }, () => supabase.rpc("register_public_attendee", retryInput)));
+      const retries = await Promise.all(Array.from({ length: 4 }, () => supabase.rpc("register_for_schedule", { ...retryInput, p_start_date: "2099-12-22" })));
       const saved = new Set<string>();
       for (const retry of retries) {
         expect(retry.error).toBeNull();

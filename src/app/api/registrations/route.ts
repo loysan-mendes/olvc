@@ -32,7 +32,7 @@ const registrationMessages: Record<string, string> = {
   full: "All places have been reserved.",
   closed: "Registration is currently closed. Please contact the parish office.",
   unavailable: "Registration is temporarily unavailable. Please try again later.",
-  invalid: "Please check your details and try again.",
+  invalid: "Please refresh the page and check the event dates and your details before trying again.",
 };
 
 export async function POST(request: NextRequest) {
@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error, fields }, { status: 422 });
   }
   if (parsed.data.website) return apiError("Please try again.", 400);
+  if (!parsed.data.event_start) return apiError("Please reload this page to get the latest event dates before registering.", 409);
   if (!parsed.data.turnstile_token) return apiError("Please complete the anti-spam check and try again.", 422);
   const mobile = normalizeMobileNumber(`+91${registrationMobileDigits(parsed.data.mobile_number)}`);
   if (!mobile) return NextResponse.json({ error: "Enter a valid 10-digit mobile number.", fields: { mobile_number: ["Enter a valid 10-digit mobile number."] } }, { status: 422 });
@@ -68,7 +69,8 @@ export async function POST(request: NextRequest) {
 
     const recoveryCode = parsed.data.recovery_code ?? createRecoveryCode();
     const token = bookingQrToken(recoveryCode, 0);
-    const { data, error } = await supabase.rpc("register_public_attendee", {
+    const { data, error } = await supabase.rpc("register_for_schedule", {
+      p_start_date: parsed.data.event_start,
       p_mobile_number: mobile,
       p_mobile_key: hashRateKey(`registration-mobile:${mobile}`),
       p_full_name: parsed.data.full_name,
@@ -86,6 +88,7 @@ export async function POST(request: NextRequest) {
       if (status === "rate_limit") return apiError("Too many registration attempts for this mobile number. Please try again later.", 429);
       if (status === "inactive_parish") return apiError("Choose an active parish.", 422);
       if (status === "rules_changed") return apiError("The event rules have changed. Review and accept the current rules before registering.", 409);
+      if (status === "dates_changed") return apiError("The event dates have changed. Please review the new dates and select your days again.", 409);
       if (status === "unavailable") return apiError(registrationMessages.unavailable, 503);
       return apiError(registrationMessages[status] ?? registrationMessages.unavailable, ["full", "duplicate", "mobile_limit"].includes(status) ? 409 : 400);
     }
